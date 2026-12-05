@@ -17,6 +17,15 @@ import {
   resolveExplicitFinancePaymentMethod,
   type FinancePaymentMethod,
 } from "./finance-payment-method";
+import {
+  DEFAULT_FINANCE_CATEGORY_COLOR,
+  financeCategoryQuestion,
+  findFinanceCategoryByName,
+  isFinanceCategoryUncertain,
+  parseFinanceCategoryCorrection,
+  type FinanceCategoryOption,
+} from "./finance-category-confirmation";
+import { validateFinanceCategoryDraft } from "./finance-category-rules";
 
 export type FinanceCommandIntent =
   | "record_expense"
@@ -49,6 +58,10 @@ export type FinanceCommandDraft = {
   deadline?: string | null;
   queryPeriod?: "today" | "week" | "month" | "all" | null;
   missing?: string[];
+  /** A categoria da IA não foi confirmada: falta perguntar antes de registrar. */
+  categoryUncertain?: boolean;
+  /** A MárcIA perguntou o nome de uma categoria nova e aguarda a resposta. */
+  awaitingCategoryName?: boolean;
 };
 
 export type FinanceCommandTurn = {
@@ -58,10 +71,13 @@ export type FinanceCommandTurn = {
   quickReplies: string[];
   preview: Array<{ label: string; value: string }>;
   draft: FinanceCommandDraft;
+  /** Categorias existentes do tipo do rascunho, para o seletor do chat. */
+  categories?: FinanceCategoryOption[];
+  categoryUncertain?: boolean;
 };
 
 type FinanceContext = {
-  categories: Array<{ id: string; name: string; type: FinanceType }>;
+  categories: Array<{ id: string; name: string; type: FinanceType; color?: string | null }>;
   accounts: Array<{ id: string; name: string; institution: string | null }>;
 };
 
@@ -140,6 +156,8 @@ function normalizeDraft(value: unknown): FinanceCommandDraft {
         ? period
         : null,
     missing: [],
+    categoryUncertain: raw.categoryUncertain === true,
+    awaitingCategoryName: raw.awaitingCategoryName === true,
   };
 }
 
@@ -360,7 +378,7 @@ async function loadContext(context: any, companyId: string): Promise<FinanceCont
   const [categories, accounts] = await Promise.all([
     supabaseAdmin
       .from("fin_categoria")
-      .select("id,nome,tipo")
+      .select("id,nome,tipo,cor")
       .eq("company_id", companyId)
       .eq("ativo", true),
     (supabaseAdmin as any)
@@ -376,6 +394,7 @@ async function loadContext(context: any, companyId: string): Promise<FinanceCont
       id: row.id,
       name: row.nome,
       type: row.tipo,
+      color: row.cor ?? null,
     })),
     accounts: (accounts.data || []).map((row: any) => ({
       id: row.id,
@@ -408,6 +427,7 @@ REGRAS INEGOCIÁVEIS:
 - Exemplo: "paguei no cartão de crédito" => paymentMethod="cartao"; "paguei no Pix" => paymentMethod="pix"; "paguei no débito" => paymentMethod=null.
 - Em uma despesa ou receita paga, se o usuário não disser explicitamente a forma de pagamento, deixe paymentMethod null; o sistema fará a pergunta. Não copie uma forma de pagamento inferida pela IA ou de um rascunho sem menção explícita do usuário.
 - categoryId e accountId só podem vir do CONTEXTO REAL.
+- Se nenhuma categoria do CONTEXTO REAL corresponder com segurança à despesa ou receita, deixe categoryId e categoryName nulos para o sistema perguntar antes de registrar. Nunca invente uma categoria.
 - accountName só pode receber o nome exato de uma conta do CONTEXTO REAL. Marca de cartão ou banco citada apenas como meio de pagamento não é uma conta cadastrada: nesse caso, use paymentMethod e deixe accountName/accountId nulos.
 - Se a pessoa pedir explicitamente uma conta que não existe no CONTEXTO REAL, preserve accountName e mantenha accountId nulo para o sistema perguntar antes de registrar.
 - Ao receber imagem ou PDF, leia somente dados legíveis como estabelecimento, total e data. Se houver dúvida, deixe o campo null para perguntar ao usuário.
@@ -539,6 +559,214 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
               : null,
         }
       : null;
+    const commandId = command?.id || crypto.randomUUID();
+    const messages = [
+      ...(Array.isArray(command?.messages) ? command.messages : []),
+      {
+        role: "user",
+        content: data.imageDataUrl
+          ? `${data.message} [comprovante anexado]`
+          : data.pdf
+            ? `${data.message} [PDF anexado: ${data.pdf.name}]`
+            : data.message,
+        at: new Date().toISOString(),
+      },
+    ];
+
+    async function persistTurn(
+      nextDraft: FinanceCommandDraft,
+      status: "question" | "ready",
+      mode: "question" | "confirm",
+      assistantMessage: string,
+      quickReplies: string[],
+    ): Promise<FinanceCommandTurn> {
+      const nextMessages = [
+        ...messages,
+        { role: "assistant", content: assistantMessage, at: new Date().toISOString() },
+      ];
+      const saved = await db.from("marcia_ai_command").upsert({
+        id: commandId,
+        company_id: data.companyId,
+        user_id: context.userId,
+        status,
+        intent: nextDraft.intent,
+        messages: nextMessages,
+        draft: nextDraft,
+        result: null,
+        error_message: null,
+      });
+      if (saved.error) throw new Error(saved.error.message);
+      const type = nextDraft.intent === "record_income" ? "receita" : "despesa";
+      return {
+        commandId,
+        mode,
+        message: assistantMessage,
+        quickReplies,
+        preview: previewFor(nextDraft),
+        draft: nextDraft,
+        categories: financeContext.categories
+          .filter((row) => row.type === type)
+          .map((row) => ({
+            id: row.id,
+            name: row.name,
+            color: row.color ?? null,
+            type: row.type,
+          })),
+        categoryUncertain: nextDraft.categoryUncertain ?? false,
+      };
+    }
+
+    // Confirma o rascunho quando já está completo; senão, pergunta o próximo
+    // campo que falta, mantendo a categoria corrigida.
+    async function confirmOrAsk(
+      nextDraft: FinanceCommandDraft,
+      confirmPrefix: string,
+    ): Promise<FinanceCommandTurn> {
+      const settled = { ...nextDraft, categoryUncertain: false, awaitingCategoryName: false };
+      const missingNow = requiredFields(settled);
+      if (!missingNow.length) {
+        return persistTurn(settled, "ready", "confirm", confirmPrefix, []);
+      }
+      const nextQuestion = questionFor(missingNow[0], financeContext);
+      return persistTurn(
+        settled,
+        "question",
+        "question",
+        `${confirmPrefix} ${nextQuestion.message}`,
+        nextQuestion.quickReplies,
+      );
+    }
+
+    // Criação de categoria dentro do chat: reusa a validação e a checagem de
+    // duplicidade do cadastro de categorias. Se o nome já existir, usa a
+    // categoria existente em vez de falhar.
+    async function createOrChooseChatCategory(
+      name: string,
+      type: "receita" | "despesa",
+    ): Promise<FinanceCategoryOption> {
+      const existing = findFinanceCategoryByName(financeContext.categories, name, type);
+      if (existing) return existing;
+      const { requireCompanyAdminAccess } = await import("./company-admin-access.server");
+      const access = await requireCompanyAdminAccess(
+        context.supabase,
+        context.userId,
+        data.companyId,
+      );
+      const { assertCompanyOperational } = await import("./plan-limits.server");
+      await assertCompanyOperational(data.companyId, { superAdminBypass: access.isSuperAdmin });
+      const { insertFinanceCategoryRow } = await import("./finance-categories.functions");
+      try {
+        return await insertFinanceCategoryRow(supabaseAdmin as any, {
+          companyId: data.companyId,
+          name,
+          type,
+          color: DEFAULT_FINANCE_CATEGORY_COLOR,
+        });
+      } catch (error: any) {
+        if (String(error?.message || "").startsWith("Já existe")) {
+          const created = await db
+            .from("fin_categoria")
+            .select("id,nome,tipo,cor")
+            .eq("company_id", data.companyId)
+            .eq("tipo", type)
+            .ilike("nome", name)
+            .limit(1)
+            .maybeSingle();
+          if (created.data)
+            return {
+              id: created.data.id,
+              name: created.data.nome,
+              color: created.data.cor ?? null,
+              type: created.data.tipo,
+            };
+        }
+        throw error;
+      }
+    }
+
+    // Correção de categoria sem gastar crédito de IA: a resposta é uma escolha
+    // entre as categorias existentes, um pedido de criação ou o nome da
+    // categoria nova que a MárcIA acabou de pedir.
+    if (
+      command &&
+      trustedPrevious &&
+      !data.imageDataUrl &&
+      !data.pdf &&
+      ["record_expense", "record_income", "create_bill"].includes(trustedPrevious.intent)
+    ) {
+      const type = trustedPrevious.intent === "record_income" ? "receita" : "despesa";
+      const options = financeContext.categories.filter((row) => row.type === type);
+      const foldedReply = fold(data.message);
+      const isCancelOrConfirm = /^(cancelar|cancela|nao|não|sim|confirmar|confirma|ok)$/.test(
+        foldedReply,
+      );
+      if (!isCancelOrConfirm && trustedPrevious.awaitingCategoryName) {
+        try {
+          const draftName = validateFinanceCategoryDraft({
+            name: data.message,
+            type,
+            color: DEFAULT_FINANCE_CATEGORY_COLOR,
+          });
+          const created = await createOrChooseChatCategory(draftName.name, type);
+          return await confirmOrAsk(
+            { ...trustedPrevious, categoryId: created.id, categoryName: created.name },
+            `Criei a categoria “${created.name}” e já coloquei o gasto nela. ${actionMessage(trustedPrevious.intent)}`,
+          );
+        } catch (error: any) {
+          return await persistTurn(
+            { ...trustedPrevious, awaitingCategoryName: true },
+            "question",
+            "question",
+            `${error?.message || "Não consegui criar essa categoria."} Qual é o nome da nova categoria de ${type === "receita" ? "entrada" : "saída"}?`,
+            [],
+          );
+        }
+      }
+      if (!isCancelOrConfirm) {
+        const correction = parseFinanceCategoryCorrection(
+          data.message,
+          financeContext.categories,
+          type,
+        );
+        if (correction?.action === "choose") {
+          return await confirmOrAsk(
+            {
+              ...trustedPrevious,
+              categoryId: correction.category.id,
+              categoryName: correction.category.name,
+            },
+            `Certo, mudei a categoria para “${correction.category.name}”. ${actionMessage(trustedPrevious.intent)}`,
+          );
+        }
+        if (correction?.action === "create") {
+          try {
+            const created = await createOrChooseChatCategory(correction.name, type);
+            return await confirmOrAsk(
+              { ...trustedPrevious, categoryId: created.id, categoryName: created.name },
+              `Criei a categoria “${created.name}” e já coloquei o gasto nela. ${actionMessage(trustedPrevious.intent)}`,
+            );
+          } catch (error: any) {
+            return await persistTurn(
+              { ...trustedPrevious, awaitingCategoryName: false },
+              "question",
+              "question",
+              `${error?.message || "Não consegui criar essa categoria."} Escolha uma das categorias existentes abaixo.`,
+              options.map((row) => row.name),
+            );
+          }
+        }
+        if (correction?.action === "create-prompt") {
+          return await persistTurn(
+            { ...trustedPrevious, awaitingCategoryName: true },
+            "question",
+            "question",
+            `Qual é o nome da nova categoria de ${type === "receita" ? "entrada" : "saída"}?`,
+            [],
+          );
+        }
+      }
+    }
+
     const creditRef = `app-finance:${crypto.randomUUID()}`;
     const consumed = await db.rpc("consume_ai_credit", {
       _company_id: data.companyId,
@@ -576,19 +804,8 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
     if (!draft.type && draft.intent === "record_income") draft.type = "receita";
     if (!draft.paymentStatus && draft.intent === "create_bill") draft.paymentStatus = "pending";
     draft.missing = requiredFields(draft);
-    const commandId = command?.id || crypto.randomUUID();
-    const messages = [
-      ...(Array.isArray(command?.messages) ? command.messages : []),
-      {
-        role: "user",
-        content: data.imageDataUrl
-          ? `${data.message} [comprovante anexado]`
-          : data.pdf
-            ? `${data.message} [PDF anexado: ${data.pdf.name}]`
-            : data.message,
-        at: new Date().toISOString(),
-      },
-    ];
+    draft.awaitingCategoryName = false;
+    draft.categoryUncertain = isFinanceCategoryUncertain(draft, financeContext.categories);
 
     if (draft.intent === "query_summary") {
       const answer = await answerSummary(data.companyId, draft.queryPeriod || "month");
@@ -606,31 +823,120 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
         executed_at: new Date().toISOString(),
       });
       if (saved.error) throw new Error(saved.error.message);
-      return { commandId, mode: "answer", message: answer, quickReplies: [], preview: [], draft };
+      return {
+        commandId,
+        mode: "answer",
+        message: answer,
+        quickReplies: [],
+        preview: [],
+        draft,
+        categories: [],
+        categoryUncertain: false,
+      };
     }
 
     const question = draft.missing[0] ? questionFor(draft.missing[0], financeContext) : null;
-    const assistantMessage = question?.message || actionMessage(draft.intent);
-    messages.push({ role: "assistant", content: assistantMessage, at: new Date().toISOString() });
-    const saved = await db.from("marcia_ai_command").upsert({
-      id: commandId,
-      company_id: data.companyId,
-      user_id: context.userId,
-      status: question ? "question" : "ready",
-      intent: draft.intent,
-      messages,
+    // Categoria incerta não vira confirmação: a MárcIA pergunta em qual
+    // categoria colocar e oferece criar uma nova, antes de qualquer registro.
+    const categoryQuestion =
+      !question && draft.categoryUncertain
+        ? financeCategoryQuestion(
+            financeContext.categories,
+            draft.intent === "record_income" ? "receita" : "despesa",
+            draft.categoryName,
+          )
+        : null;
+    const assistantMessage =
+      question?.message || categoryQuestion?.message || actionMessage(draft.intent);
+    const mode = question || categoryQuestion ? "question" : "confirm";
+    return persistTurn(
       draft,
-      result: null,
-      error_message: null,
-    });
+      mode === "question" ? "question" : "ready",
+      mode,
+      assistantMessage,
+      question?.quickReplies || categoryQuestion?.quickReplies || [],
+    );
+  });
+
+/**
+ * Troca a categoria de um pedido pendente a partir do seletor do cartão de
+ * confirmação, sem passar pela IA e sem registrar nada: o pedido só volta a
+ * ficar pronto para confirmar depois que a categoria é uma categoria real da
+ * empresa. Não cria categoria — a criação usa `createFinanceCategory`.
+ */
+export const updateFinanceCommandCategory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { companyId: string; commandId: string; categoryId: string }) => {
+    const companyId = String(input?.companyId || "").trim();
+    const commandId = String(input?.commandId || "")
+      .trim()
+      .slice(0, 36);
+    const categoryId = cleanUuid(input?.categoryId);
+    if (!companyId) throw new Error("Conta não informada.");
+    if (!commandId) throw new Error("Pedido não informado.");
+    if (!categoryId) throw new Error("Categoria inválida.");
+    return { companyId, commandId, categoryId };
+  })
+  .handler(async ({ context, data }): Promise<FinanceCommandTurn> => {
+    await authorize(context, data.companyId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const stored = await db
+      .from("marcia_ai_command")
+      .select("*")
+      .eq("company_id", data.companyId)
+      .eq("id", data.commandId)
+      .maybeSingle();
+    if (stored.error) throw new Error(stored.error.message);
+    const command = stored.data;
+    if (!command) throw new Error("Pedido não encontrado.");
+    if (!["question", "ready"].includes(command.status))
+      throw new Error("Esse pedido já foi encerrado.");
+    const draft = normalizeDraft(command.draft);
+    if (
+      !["record_expense", "record_income", "create_bill", "create_recurring"].includes(draft.intent)
+    )
+      throw new Error("Esse pedido não tem categoria para corrigir.");
+    const type = draft.intent === "record_income" ? "receita" : "despesa";
+    const category = await db
+      .from("fin_categoria")
+      .select("id,nome,tipo,cor")
+      .eq("company_id", data.companyId)
+      .eq("id", data.categoryId)
+      .eq("tipo", type)
+      .eq("ativo", true)
+      .maybeSingle();
+    if (category.error) throw new Error(category.error.message);
+    if (!category.data) throw new Error("Não encontrei essa categoria.");
+    const next: FinanceCommandDraft = {
+      ...draft,
+      categoryId: category.data.id,
+      categoryName: category.data.nome,
+      categoryUncertain: false,
+      awaitingCategoryName: false,
+    };
+    const financeContext = await loadContext(context, data.companyId);
+    const missing = requiredFields(next);
+    const question = missing[0] ? questionFor(missing[0], financeContext) : null;
+    const status = question ? "question" : "ready";
+    const mode = question ? "question" : "confirm";
+    const saved = await db
+      .from("marcia_ai_command")
+      .update({ status, draft: next })
+      .eq("company_id", data.companyId)
+      .eq("id", data.commandId);
     if (saved.error) throw new Error(saved.error.message);
     return {
-      commandId,
-      mode: question ? "question" : "confirm",
-      message: assistantMessage,
+      commandId: data.commandId,
+      mode,
+      message: question?.message || actionMessage(next.intent),
       quickReplies: question?.quickReplies || [],
-      preview: previewFor(draft),
-      draft,
+      preview: previewFor(next),
+      draft: next,
+      categories: financeContext.categories
+        .filter((row) => row.type === type)
+        .map((row) => ({ id: row.id, name: row.name, color: row.color ?? null, type: row.type })),
+      categoryUncertain: false,
     };
   });
 
@@ -659,6 +965,17 @@ export const executeFinanceCommand = createServerFn({ method: "POST" })
     if (command.status !== "ready") throw new Error("Ainda faltam informações para executar.");
     const draft = normalizeDraft(command.draft);
     if (requiredFields(draft).length) throw new Error("Ainda faltam informações para executar.");
+    // Trava de segurança: um nome de categoria que não existe no cadastro da
+    // empresa nunca pode ser salvo — a correção precisa acontecer antes.
+    if (
+      draft.categoryName &&
+      !draft.categoryId &&
+      ["record_expense", "record_income", "create_bill", "create_recurring"].includes(draft.intent)
+    ) {
+      throw new Error(
+        `Não encontrei a categoria “${draft.categoryName}”. Escolha uma categoria existente ou crie uma nova antes de confirmar.`,
+      );
+    }
     if (["create_goal", "create_recurring"].includes(draft.intent)) {
       const { assertCompanyPlanFeature } = await import("./plan-limits.server");
       await assertCompanyPlanFeature(

@@ -33,7 +33,7 @@ O Remix leva o código e a estrutura do banco, mas não leva usuários, dados fi
 - **WhatsApp financeiro:** acesso vinculado ao celular autorizado por código temporário;
 - **PWA:** instalação na tela inicial e experiência responsiva.
 
-A IA nunca deve salvar uma ação financeira silenciosamente. Quando faltarem dados relevantes, ela faz uma pergunta objetiva e só executa depois da confirmação do usuário.
+A IA nunca deve salvar uma ação financeira silenciosamente. Quando faltarem dados relevantes, ela faz uma pergunta objetiva e só executa depois da confirmação do usuário. Se a categoria do gasto não estiver clara, ela pergunta em qual categoria colocar — e a categoria pode ser corrigida no cartão de confirmação ou criada na hora, antes de registrar.
 
 ## Painel do proprietário
 

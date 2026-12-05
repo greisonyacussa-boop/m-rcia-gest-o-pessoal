@@ -7,13 +7,16 @@ import {
   executeFinanceCommand,
   interpretFinanceCommand,
   listFinanceChatHistory,
+  updateFinanceCommandCategory,
 } from "@/lib/finance-command.functions";
+import { createFinanceCategory, listFinanceCategories } from "@/lib/finance-categories.functions";
 import {
   newId,
   type ChatAttachment,
   type ChatMessage,
   type ChatPendingTurn,
   type ChatPhase,
+  type FinanceChatCategoryOption,
   type MarciaChatController,
 } from "@/components/finance/marcia-chat-types";
 
@@ -29,19 +32,39 @@ function isTimeoutError(error: unknown) {
 /** Chat real com a MárcIA: usa as mesmas funções de servidor do WhatsApp financeiro. */
 export function useMarciaFinanceChat(
   companyId: string | null | undefined,
-  options: { loadHistory?: boolean } = {},
+  options: { loadHistory?: boolean; canManageCategories?: boolean } = {},
 ): MarciaChatController {
   const loadHistory = options.loadHistory ?? true;
   const interpret = useServerFn(interpretFinanceCommand);
   const execute = useServerFn(executeFinanceCommand);
   const cancelCommand = useServerFn(cancelFinanceCommand);
   const readHistory = useServerFn(listFinanceChatHistory);
+  const readCategories = useServerFn(listFinanceCategories);
+  const updateCategory = useServerFn(updateFinanceCommandCategory);
+  const createCategoryFn = useServerFn(createFinanceCategory);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [phase, setPhase] = useState<ChatPhase>("idle");
   const [pending, setPending] = useState<ChatPendingTurn | null>(null);
   const [historyLoading, setHistoryLoading] = useState(loadHistory);
+  const [categories, setCategories] = useState<FinanceChatCategoryOption[]>([]);
+  const [categoryType, setCategoryType] = useState<"receita" | "despesa">("despesa");
   const commandIdRef = useRef<string | null>(null);
   const busyRef = useRef(false);
+
+  // O seletor do cartão de confirmação precisa das categorias mesmo quando o
+  // pedido veio do histórico; carrega uma vez por empresa.
+  useEffect(() => {
+    if (!companyId) return;
+    let alive = true;
+    readCategories({ data: { companyId } })
+      .then((rows) => {
+        if (alive) setCategories(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [companyId, readCategories]);
 
   useEffect(() => {
     if (!companyId || !loadHistory) {
@@ -108,6 +131,67 @@ export function useMarciaFinanceChat(
     append({ role: "assistant", text: "Tudo bem, cancelei esse pedido.", kind: "answer" });
   }, [append, cancelCommand, companyId]);
 
+  /** Troca a categoria do pedido pendente e atualiza o cartão em tela. */
+  const pickCategory = useCallback(
+    async (categoryId: string) => {
+      const commandId = commandIdRef.current;
+      if (!companyId || !commandId || busyRef.current) return;
+      busyRef.current = true;
+      try {
+        const result: any = await updateCategory({ data: { companyId, commandId, categoryId } });
+        if (result.categories) setCategories(result.categories);
+        const categoryName = result.draft?.categoryName as string | undefined;
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === pending?.messageId && message.preview
+              ? {
+                  ...message,
+                  preview: message.preview.map((row) =>
+                    row.label === "Categoria" ? { ...row, value: categoryName || row.value } : row,
+                  ),
+                }
+              : message,
+          ),
+        );
+        if (result.mode === "question") {
+          const messageId = append({
+            role: "assistant",
+            text: result.message,
+            kind: "question",
+          });
+          setPending({ messageId, mode: "question", quickReplies: result.quickReplies || [] });
+        }
+      } catch (error: any) {
+        toast.error(error?.message || "Não consegui trocar a categoria.");
+        throw error;
+      } finally {
+        busyRef.current = false;
+      }
+    },
+    [append, companyId, pending?.messageId, updateCategory],
+  );
+
+  /** Cria a categoria pelo fluxo validado no servidor e a devolve para uso imediato. */
+  const createCategory = useCallback(
+    async (input: { name: string; color: string }): Promise<FinanceChatCategoryOption> => {
+      if (!companyId) throw new Error("Empresa não informada.");
+      const created = await createCategoryFn({
+        data: { companyId, name: input.name, type: categoryType, color: input.color },
+      });
+      const option: FinanceChatCategoryOption = {
+        id: created.id,
+        name: created.name,
+        color: created.color,
+        type: created.type,
+      };
+      setCategories((current) =>
+        current.some((row) => row.id === option.id) ? current : [...current, option],
+      );
+      return option;
+    },
+    [categoryType, companyId, createCategoryFn],
+  );
+
   const send = useCallback(
     async (raw: string, attachment?: ChatAttachment | null) => {
       const text = raw.trim();
@@ -154,6 +238,9 @@ export function useMarciaFinanceChat(
             fileName: attachment?.kind === "pdf" ? attachment.name : null,
           },
         });
+        if (result.categories) setCategories(result.categories);
+        if (result.draft?.type)
+          setCategoryType(result.draft.type === "receita" ? "receita" : "despesa");
         const messageId = append({
           role: "assistant",
           text: result.message,
@@ -185,5 +272,19 @@ export function useMarciaFinanceChat(
     setPhase((current) => (listening ? "listening" : current === "listening" ? "idle" : current));
   }, []);
 
-  return { messages, phase, pending, historyLoading, send, confirm, cancel, setListening };
+  return {
+    messages,
+    phase,
+    pending,
+    historyLoading,
+    send,
+    confirm,
+    cancel,
+    setListening,
+    categories,
+    categoryType,
+    canManageCategories: options.canManageCategories ?? true,
+    pickCategory,
+    createCategory,
+  };
 }

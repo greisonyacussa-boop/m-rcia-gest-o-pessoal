@@ -3,10 +3,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Camera,
   Check,
+  ChevronDown,
   FileText,
   Loader2,
   Mic,
   Paperclip,
+  Plus,
   Send,
   Sparkles,
   Square,
@@ -14,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { FinanceCategoryDialog } from "./finance-category-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,6 +29,7 @@ import {
   formatBytes,
   type ChatAttachment,
   type ChatMessage,
+  type FinanceChatCategoryOption,
   type MarciaChatController,
 } from "./marcia-chat-types";
 
@@ -192,6 +196,11 @@ export function MarciaChat({
               onConfirm={controller.confirm}
               onCancel={controller.cancel}
               compact={compact}
+              categories={controller.categories}
+              categoryType={controller.categoryType}
+              canManageCategories={controller.canManageCategories}
+              onPickCategory={controller.pickCategory}
+              onCreateCategory={controller.createCategory}
             />
           ))
         )}
@@ -373,6 +382,11 @@ function Bubble({
   onConfirm,
   onCancel,
   compact,
+  categories,
+  categoryType,
+  canManageCategories,
+  onPickCategory,
+  onCreateCategory,
 }: {
   message: ChatMessage;
   assistantName: string;
@@ -381,8 +395,33 @@ function Bubble({
   onConfirm: () => Promise<void>;
   onCancel: () => Promise<void>;
   compact: boolean;
+  categories?: FinanceChatCategoryOption[];
+  categoryType?: "receita" | "despesa";
+  canManageCategories?: boolean;
+  onPickCategory?: (categoryId: string) => Promise<void>;
+  onCreateCategory?: (input: { name: string; color: string }) => Promise<FinanceChatCategoryOption>;
 }) {
   const mine = message.role === "user";
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const typeCategories = (categories ?? []).filter(
+    (category) => !categoryType || category.type === categoryType,
+  );
+  const editableCategory =
+    active && mode === "confirm" && onPickCategory && typeCategories.length > 0;
+
+  async function pick(categoryId: string) {
+    if (!onPickCategory || picking) return;
+    setPicking(true);
+    try {
+      await onPickCategory(categoryId);
+      setPickerOpen(false);
+    } catch (error: any) {
+      toast.error(error?.message || "Não consegui trocar a categoria.");
+    } finally {
+      setPicking(false);
+    }
+  }
   const time = message.at
     ? new Date(message.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
     : null;
@@ -440,13 +479,97 @@ function Bubble({
                   Confira antes de registrar
                 </div>
                 <dl className="divide-y divide-[color:var(--brand-soft-strong)] text-xs">
-                  {message.preview.map((row) => (
-                    <div key={row.label} className="flex justify-between gap-3 px-3 py-1.5">
-                      <dt className="text-muted-foreground">{row.label}</dt>
-                      <dd className="text-right font-bold text-foreground">{row.value}</dd>
-                    </div>
-                  ))}
+                  {message.preview.map((row) => {
+                    if (row.label === "Categoria" && editableCategory) {
+                      return (
+                        <div key={row.label}>
+                          <button
+                            type="button"
+                            onClick={() => setPickerOpen((value) => !value)}
+                            aria-expanded={pickerOpen}
+                            className="flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left transition hover:bg-white/50 dark:hover:bg-white/5"
+                          >
+                            <span className="text-muted-foreground">Categoria</span>
+                            <span className="flex items-center gap-1 text-right font-bold text-foreground">
+                              {row.value}
+                              <ChevronDown
+                                className={`size-3.5 transition-transform ${pickerOpen ? "rotate-180" : ""}`}
+                              />
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div key={row.label} className="flex justify-between gap-3 px-3 py-1.5">
+                        <dt className="text-muted-foreground">{row.label}</dt>
+                        <dd className="text-right font-bold text-foreground">{row.value}</dd>
+                      </div>
+                    );
+                  })}
                 </dl>
+                {editableCategory && pickerOpen && (
+                  <div className="border-t border-[color:var(--brand-soft-strong)] p-2">
+                    <p className="px-1 pb-1.5 text-[10px] font-extrabold uppercase tracking-wide text-muted-foreground">
+                      Escolha a categoria
+                    </p>
+                    <div className="grid max-h-44 gap-1 overflow-y-auto">
+                      {typeCategories.map((category) => (
+                        <button
+                          key={category.id}
+                          type="button"
+                          disabled={picking}
+                          onClick={() => void pick(category.id)}
+                          className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-foreground transition hover:bg-white/60 disabled:opacity-50 dark:hover:bg-white/5"
+                        >
+                          <span
+                            className="size-2.5 shrink-0 rounded-full border border-black/10"
+                            style={{ backgroundColor: category.color || "#94A3B8" }}
+                            aria-hidden
+                          />
+                          {category.name}
+                        </button>
+                      ))}
+                    </div>
+                    {canManageCategories !== false && onCreateCategory && (
+                      <div className="mt-1.5">
+                        <FinanceCategoryDialog
+                          categories={typeCategories.map((category) => ({
+                            id: category.id,
+                            name: category.name,
+                            color: category.color || "#94A3B8",
+                            type: category.type,
+                          }))}
+                          fixedType={categoryType ?? "despesa"}
+                          title="Nova categoria"
+                          description="Crie uma categoria e já use neste lançamento."
+                          onSave={async (draft) => {
+                            const created = await onCreateCategory({
+                              name: draft.name,
+                              color: draft.color,
+                            });
+                            await onPickCategory?.(created.id);
+                            setPickerOpen(false);
+                            return {
+                              id: created.id,
+                              name: created.name,
+                              color: created.color || "#94A3B8",
+                              type: created.type,
+                            };
+                          }}
+                          trigger={
+                            <button
+                              type="button"
+                              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-bold text-[color:var(--brand-text)] transition hover:bg-white/60 dark:hover:bg-white/5"
+                            >
+                              <Plus className="size-3.5" /> Criar nova categoria
+                            </button>
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
                 {active && mode === "confirm" && (
                   <div className="flex gap-2 border-t border-[color:var(--brand-soft-strong)] p-2">
                     <Button
