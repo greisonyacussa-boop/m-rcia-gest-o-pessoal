@@ -182,17 +182,44 @@ export function FinanceCardOverview({
       ? null
       : monthGroups.find((group) => group.month === activeMonthFilter) || null;
   const payments = useMemo(() => buildPaymentGroups(data.items), [data.items]);
-  const allCategories = useMemo(() => categoryTotals(data.items), [data.items]);
+  // Mês escolhido no topo: o gráfico de categorias e o resumo usam só as compras dele.
+  const scopedItems = useMemo(
+    () =>
+      activeMonthFilter === "all"
+        ? data.items
+        : data.items.filter((item) => (item.date.slice(0, 7) || "sem-data") === activeMonthFilter),
+    [data.items, activeMonthFilter],
+  );
+  const monthPaymentCategories = useMemo(() => {
+    const totals = new Map<string, CategoryTotal>();
+    for (const entry of data.allPaymentExpenses ?? []) {
+      if ((entry.date.slice(0, 7) || "sem-data") !== activeMonthFilter) continue;
+      const current = totals.get(entry.categoryId) || {
+        id: entry.categoryId,
+        name: entry.categoryName,
+        color: entry.categoryColor,
+        amountCents: 0,
+        count: 0,
+      };
+      current.amountCents += entry.amountCents;
+      current.count += 1;
+      totals.set(entry.categoryId, current);
+    }
+    return Array.from(totals.values()).sort((a, b) => b.amountCents - a.amountCents);
+  }, [data.allPaymentExpenses, activeMonthFilter]);
+  const allCategories = useMemo(() => categoryTotals(scopedItems), [scopedItems]);
   const openCategories = useMemo(
-    () => categoryTotals(data.items.filter((item) => item.settlement === "pending")),
-    [data.items],
+    () => categoryTotals(scopedItems.filter((item) => item.settlement === "pending")),
+    [scopedItems],
   );
   const chartCategories =
     categoryScope === "pending"
       ? openCategories
       : categoryScope === "all"
         ? allCategories
-        : data.allPaymentExpenseCategories.map((category) => ({
+        : activeMonthFilter !== "all"
+          ? monthPaymentCategories
+          : data.allPaymentExpenseCategories.map((category) => ({
             id: category.id,
             name: category.name,
             color: category.color,
@@ -200,7 +227,7 @@ export function FinanceCardOverview({
             count: category.expenseCount,
           }));
   const categoryTotalCents =
-    categoryScope === "allPayments"
+    categoryScope === "allPayments" && activeMonthFilter === "all"
       ? data.allPaymentExpenseTotalCents
       : chartCategories.reduce((sum, item) => sum + item.amountCents, 0);
   const monthlyChart = [...monthGroups]
@@ -230,8 +257,29 @@ export function FinanceCardOverview({
             guarda a data, a conta e todas as compras originais por categoria.
           </p>
         </div>
-        <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground">
-          <CreditCard className="size-4 text-violet-600" /> Sem baixa por limite ou vencimento
+        <div className="flex flex-col gap-2 sm:items-end">
+          <label className="flex items-center gap-2 text-[11px] font-bold text-muted-foreground">
+            Ver gastos do mês
+            <select
+              value={activeMonthFilter}
+              onChange={(event) => setMonthFilter(event.target.value)}
+              aria-label="Escolher mês da aba Cartão"
+              className="h-9 max-w-[240px] rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)]"
+            >
+              <option value="all">Todos os meses</option>
+              {monthGroups.map((group) => (
+                <option key={group.month} value={group.month}>
+                  {group.month === "sem-data"
+                    ? "Sem competência"
+                    : monthLabel(group.month)}{" "}
+                  · {financeMoney(group.totalCents)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground">
+            <CreditCard className="size-4 text-violet-600" /> Sem baixa por limite ou vencimento
+          </div>
         </div>
       </header>
 
@@ -273,7 +321,12 @@ export function FinanceCardOverview({
           totalCents={categoryTotalCents}
           scope={categoryScope}
           onScopeChange={setCategoryScope}
-          allPaymentExpenseCount={data.allPaymentExpenseCount}
+          allPaymentExpenseCount={
+            activeMonthFilter === "all"
+              ? data.allPaymentExpenseCount
+              : monthPaymentCategories.reduce((sum, item) => sum + item.count, 0)
+          }
+          monthName={activeMonthFilter === "all" ? null : monthLabel(activeMonthFilter)}
         />
         <MonthlyChart data={monthlyChart} />
       </section>
@@ -299,25 +352,6 @@ export function FinanceCardOverview({
               Cada compra continua ligada ao mês e à categoria em que foi registrada.
             </p>
           </div>
-          <label className="flex items-center gap-2 text-[11px] font-bold text-muted-foreground">
-            Ver gastos do mês
-            <select
-              value={activeMonthFilter}
-              onChange={(event) => setMonthFilter(event.target.value)}
-              aria-label="Filtrar gastos do cartão por mês"
-              className="h-9 max-w-[240px] rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)]"
-            >
-              <option value="all">Todos os meses</option>
-              {monthGroups.map((group) => (
-                <option key={group.month} value={group.month}>
-                  {group.month === "sem-data"
-                    ? "Sem competência"
-                    : monthLabel(group.month)}{" "}
-                  · {financeMoney(group.totalCents)}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
 
         {selectedMonthGroup ? (
@@ -502,7 +536,9 @@ function CategoryDonut({
   scope,
   onScopeChange,
   allPaymentExpenseCount,
+  monthName,
 }: {
+  monthName: string | null;
   categories: CategoryTotal[];
   totalCents: number;
   scope: CategoryScope;
@@ -513,13 +549,18 @@ function CategoryDonut({
     <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-display text-base font-black">Despesas por categoria</h2>
+          <h2 className="font-display text-base font-black">
+            Despesas por categoria
+            {monthName ? ` · ${monthName.charAt(0).toUpperCase()}${monthName.slice(1)}` : null}
+          </h2>
           <p className="text-[11px] text-muted-foreground">
             {scope === "pending"
               ? "Compras de cartão ainda não quitadas"
               : scope === "all"
                 ? "Todo o histórico de compras no cartão"
-                : `${allPaymentExpenseCount} despesas realizadas · inclui cartão em aberto`}
+                : monthName
+                  ? `${allPaymentExpenseCount} despesas pagas no mês, por todos os meios`
+                  : `${allPaymentExpenseCount} despesas realizadas · inclui cartão em aberto`}
           </p>
         </div>
         <div className="flex flex-wrap rounded-xl border border-border p-0.5 text-[10px] font-bold">
@@ -577,7 +618,9 @@ function CategoryDonut({
                     ? "cartão em aberto"
                     : scope === "all"
                       ? "cartão histórico"
-                      : "todas as formas"}
+                      : monthName
+                        ? "gasto total do mês"
+                        : "todas as formas"}
                 </span>
               </div>
             </div>

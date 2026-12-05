@@ -501,6 +501,13 @@ export function buildDemoCardLedger(today: Date = new Date()): FinanceCardLedger
       0,
     ),
     allPaymentExpenseCount: allPaymentExpenses.length,
+    allPaymentExpenses: allPaymentExpenses.map((transaction) => ({
+      date: transaction.date,
+      categoryId: transaction.category || "uncategorized",
+      categoryName: transaction.category || "Sem categoria",
+      categoryColor: transaction.categoryColor || "#94A3B8",
+      amountCents: transaction.amountCents,
+    })),
     accounts: [],
     pendingTotalCents: pendingItems.reduce((total, item) => total + item.amountCents, 0),
     pendingCount: pendingItems.length,

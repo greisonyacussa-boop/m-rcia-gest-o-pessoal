@@ -31,11 +31,21 @@ export type FinanceExpenseCategoryTotal = {
   expenseCount: number;
 };
 
+export type FinanceExpenseEntry = {
+  date: string;
+  categoryId: string;
+  categoryName: string;
+  categoryColor: string;
+  amountCents: number;
+};
+
 export type FinanceCardLedger = {
   items: FinanceCardLedgerItem[];
   allPaymentExpenseCategories: FinanceExpenseCategoryTotal[];
   allPaymentExpenseTotalCents: number;
   allPaymentExpenseCount: number;
+  /** Despesas pagas (todos os meios) por competência, para filtrar por mês na tela. */
+  allPaymentExpenses: FinanceExpenseEntry[];
   accounts: Array<{ id: string; name: string }>;
   pendingTotalCents: number;
   pendingCount: number;
@@ -154,6 +164,7 @@ export const getFinanceCardLedger = createServerFn({ method: "POST" })
     const accountById = new Map((accounts.data || []).map((row: any) => [row.id, row] as const));
     const cardById = new Map((cards.data || []).map((row: any) => [row.id, row] as const));
     const allPaymentCategoryMap = new Map<string, FinanceExpenseCategoryTotal>();
+    const allPaymentExpenses: FinanceExpenseEntry[] = [];
     for (const row of allPaymentExpenseRows) {
       const id = row.categoria_id || "uncategorized";
       const category = categoryById.get(row.categoria_id) as any;
@@ -167,6 +178,13 @@ export const getFinanceCardLedger = createServerFn({ method: "POST" })
       current.amountCents += cents(row.valor_cents);
       current.expenseCount += 1;
       allPaymentCategoryMap.set(id, current);
+      allPaymentExpenses.push({
+        date: isoDate(row.competencia) || isoDate(row.created_at) || "",
+        categoryId: id,
+        categoryName: current.name,
+        categoryColor: current.color,
+        amountCents: cents(row.valor_cents),
+      });
     }
     const allPaymentExpenseCategories = Array.from(allPaymentCategoryMap.values()).sort(
       (first, second) => second.amountCents - first.amountCents,
@@ -217,6 +235,7 @@ export const getFinanceCardLedger = createServerFn({ method: "POST" })
         0,
       ),
       allPaymentExpenseCount: allPaymentExpenseRows.length,
+      allPaymentExpenses,
       accounts: (accounts.data || [])
         .filter((account: any) => account.ativo)
         .map((account: any) => ({ id: account.id, name: account.nome }))
