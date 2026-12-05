@@ -5,6 +5,7 @@ import { useBrand } from "@/contexts/brand-context";
 import { MarciaChat } from "@/components/finance/marcia-chat";
 import { MarciaChatShell } from "@/components/finance/marcia-chat-shell";
 import { useMarciaFinanceChat } from "@/hooks/use-marcia-finance-chat";
+import { canManageFinanceCategories } from "@/lib/finance-category-rules";
 
 export const Route = createFileRoute("/app/marcia")({
   head: brandedRouteHead("Falar com a MárcIA"),
@@ -21,7 +22,9 @@ const SUGGESTIONS = [
 function MarciaChatPage() {
   const branding = useBrand();
   const ctx = Route.useRouteContext();
-  const controller = useMarciaFinanceChat(ctx.company?.id);
+  const controller = useMarciaFinanceChat(ctx.company?.id, {
+    canManageCategories: canManageFinanceCategories(ctx.membership?.role),
+  });
   return (
     <MarciaChatShell assistantName={branding.assistantName}>
       <MarciaChat

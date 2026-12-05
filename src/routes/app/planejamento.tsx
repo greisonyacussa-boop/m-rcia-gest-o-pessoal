@@ -11,6 +11,7 @@ import { FinanceError, FinanceLoading } from "@/components/finance/finance-state
 import { PlannerView } from "@/components/finance/planner-view";
 import { MarciaChat } from "@/components/finance/marcia-chat";
 import { useMarciaFinanceChat } from "@/hooks/use-marcia-finance-chat";
+import { canManageFinanceCategories } from "@/lib/finance-category-rules";
 import { getFinancePlanner, type FinancePlannerItem } from "@/lib/finance-dashboard.functions";
 import { toIsoDate } from "@/lib/finance-period";
 
@@ -98,6 +99,7 @@ function PlannerPage() {
             <DayComposer
               key={date}
               companyId={companyId}
+              canManageCategories={canManageFinanceCategories(ctx.membership?.role)}
               date={date}
               assistantName={branding.assistantName}
             />
@@ -110,14 +112,19 @@ function PlannerPage() {
 
 function DayComposer({
   companyId,
+  canManageCategories,
   date,
   assistantName,
 }: {
   companyId?: string;
+  canManageCategories?: boolean;
   date: string;
   assistantName: string;
 }) {
-  const controller = useMarciaFinanceChat(companyId, { loadHistory: false });
+  const controller = useMarciaFinanceChat(companyId, {
+    loadHistory: false,
+    canManageCategories,
+  });
   const label = new Date(`${date}T12:00:00`).toLocaleDateString("pt-BR");
   return (
     <MarciaChat

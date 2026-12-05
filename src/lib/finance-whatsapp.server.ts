@@ -15,6 +15,15 @@ import {
   lastExplicitFinancePaymentMethod,
   type FinancePaymentMethod,
 } from "./finance-payment-method";
+import {
+  DEFAULT_FINANCE_CATEGORY_COLOR,
+  financeCategoryQuestion,
+  findFinanceCategoryByName,
+  isFinanceCategoryUncertain,
+  parseFinanceCategoryCorrection,
+  type FinanceCategoryOption,
+} from "./finance-category-confirmation";
+import { isFinanceCategoryDuplicate, validateFinanceCategoryDraft } from "./finance-category-rules";
 
 type FinanceIntent =
   | "record_expense"
@@ -43,6 +52,8 @@ type Draft = {
   deadline?: string | null;
   queryPeriod?: "today" | "week" | "month" | "all" | null;
   missing?: string[];
+  /** A MárcIA perguntou o nome de uma categoria nova e aguarda a resposta. */
+  awaitingCategoryName?: boolean;
 };
 
 type FinanceContext = {
@@ -122,6 +133,7 @@ function normalize(value: unknown): Draft {
         ? (period as Draft["queryPeriod"])
         : null,
     missing: [],
+    awaitingCategoryName: raw.awaitingCategoryName === true,
   };
 }
 
@@ -369,6 +381,17 @@ async function summary(db: any, companyId: string, period: Draft["queryPeriod"])
 async function execute(db: any, companyId: string, userId: string, command: any) {
   const draft = normalize(command.draft);
   if (missing(draft).length) throw new Error("Ainda falta informação para confirmar.");
+  // Trava de segurança: um nome de categoria que não existe no cadastro da
+  // empresa nunca pode ser salvo — a correção precisa acontecer antes.
+  if (
+    draft.categoryName &&
+    !draft.categoryId &&
+    ["record_expense", "record_income", "create_bill", "create_recurring"].includes(draft.intent)
+  ) {
+    throw new Error(
+      `Não encontrei a categoria “${draft.categoryName}”. Escolha uma categoria existente ou crie uma nova antes de confirmar.`,
+    );
+  }
   const claimed = await db
     .from("marcia_ai_command")
     .update({ status: "executing" })
@@ -628,6 +651,182 @@ export async function handleFinanceWhatsapp(input: {
     }
   }
 
+  const context = await loadContext(input.db, input.companyId);
+  const previousWhatsapp = active.data ? normalize(active.data.draft) : null;
+
+  async function saveWhatsappTurn(
+    nextDraft: Draft,
+    status: "question" | "ready",
+    replyText: string,
+  ) {
+    const commandId = active.data?.id || crypto.randomUUID();
+    const nextMessages = [
+      ...(Array.isArray(active.data?.messages) ? active.data.messages : []),
+      { role: "user", content: input.message, at: new Date().toISOString(), source: "text" },
+      { role: "assistant", content: replyText, at: new Date().toISOString() },
+    ];
+    const saved = await input.db.from("marcia_ai_command").upsert({
+      id: commandId,
+      company_id: input.companyId,
+      user_id: userId,
+      status,
+      intent: nextDraft.intent,
+      messages: nextMessages,
+      draft: nextDraft,
+      result: null,
+      error_message: null,
+    });
+    if (saved.error) throw new Error(saved.error.message);
+    return { authorized: true, userId, reply: replyText };
+  }
+
+  async function confirmOrAskWhatsapp(nextDraft: Draft, confirmPrefix: string) {
+    const settled = { ...nextDraft, awaitingCategoryName: false };
+    const missingNow = missing(settled);
+    if (!missingNow.length) {
+      return saveWhatsappTurn(
+        settled,
+        "ready",
+        `${confirmPrefix}\n\n${preview(settled)}\n\nResponda *CONFIRMAR* para salvar ou *CANCELAR*.`,
+      );
+    }
+    return saveWhatsappTurn(
+      settled,
+      "question",
+      `${confirmPrefix} ${question(missingNow[0], context)}`,
+    );
+  }
+
+  // Criação de categoria pelo WhatsApp: mesma validação e checagem de
+  // duplicidade do cadastro, restrita a quem administra a empresa. Se o nome
+  // já existir, usa a categoria existente em vez de falhar.
+  async function createWhatsappCategory(
+    name: string,
+    type: "receita" | "despesa",
+  ): Promise<FinanceCategoryOption> {
+    const existing = findFinanceCategoryByName(context.categories, name, type);
+    if (existing) return existing;
+    const membership = await input.db
+      .from("company_user")
+      .select("role")
+      .eq("company_id", input.companyId)
+      .eq("user_id", userId)
+      .eq("ativo", true)
+      .limit(1)
+      .maybeSingle();
+    if (membership.error) throw new Error(membership.error.message);
+    if (membership.data?.role !== "owner" && membership.data?.role !== "admin")
+      throw new Error("Só quem administra a empresa pode criar categorias.");
+    const validated = validateFinanceCategoryDraft({
+      name,
+      type,
+      color: DEFAULT_FINANCE_CATEGORY_COLOR,
+    });
+    const rows = await loadFinanceRows<any>(({ from, to }) =>
+      input.db
+        .from("fin_categoria")
+        .select("id,nome,tipo,cor,company_id")
+        .eq("company_id", input.companyId)
+        .eq("tipo", type)
+        .order("id")
+        .range(from, to),
+    );
+    if (isFinanceCategoryDuplicate(rows, { companyId: input.companyId, ...validated }))
+      throw new Error(
+        `Já existe uma categoria de ${type === "receita" ? "entrada" : "saída"} com esse nome.`,
+      );
+    const inserted = await input.db
+      .from("fin_categoria")
+      .insert({
+        company_id: input.companyId,
+        nome: validated.name,
+        tipo: validated.type,
+        cor: validated.color,
+        ativo: true,
+      })
+      .select("id,nome,tipo,cor")
+      .single();
+    if (inserted.error) throw new Error(inserted.error.message);
+    return {
+      id: inserted.data.id,
+      name: inserted.data.nome,
+      color: inserted.data.cor ?? null,
+      type: inserted.data.tipo,
+    };
+  }
+
+  // Correção de categoria sem gastar crédito de IA: a resposta é uma escolha
+  // entre as categorias existentes, um pedido de criação ou o nome da
+  // categoria nova que a MárcIA acabou de pedir.
+  if (
+    active.data &&
+    previousWhatsapp &&
+    !input.imageDataUrl &&
+    ["record_expense", "record_income", "create_bill"].includes(previousWhatsapp.intent)
+  ) {
+    const type = previousWhatsapp.intent === "record_income" ? "receita" : "despesa";
+    const options = context.categories.filter((row) => row.type === type);
+    const foldedReply = fold(input.message);
+    const isCancelOrConfirm = /^(cancelar|cancela|nao|não|sim|confirmar|confirma|ok)$/.test(
+      foldedReply,
+    );
+    if (!isCancelOrConfirm && previousWhatsapp.awaitingCategoryName) {
+      try {
+        const validated = validateFinanceCategoryDraft({
+          name: input.message,
+          type,
+          color: DEFAULT_FINANCE_CATEGORY_COLOR,
+        });
+        const created = await createWhatsappCategory(validated.name, type);
+        return await confirmOrAskWhatsapp(
+          { ...previousWhatsapp, categoryId: created.id, categoryName: created.name },
+          `Criei a categoria “${created.name}” e já coloquei o gasto nela.`,
+        );
+      } catch (error: any) {
+        return await saveWhatsappTurn(
+          { ...previousWhatsapp, awaitingCategoryName: true },
+          "question",
+          `${error?.message || "Não consegui criar essa categoria."} Qual é o nome da nova categoria de ${type === "receita" ? "entrada" : "saída"}?`,
+        );
+      }
+    }
+    if (!isCancelOrConfirm) {
+      const correction = parseFinanceCategoryCorrection(input.message, context.categories, type);
+      if (correction?.action === "choose") {
+        return await confirmOrAskWhatsapp(
+          {
+            ...previousWhatsapp,
+            categoryId: correction.category.id,
+            categoryName: correction.category.name,
+          },
+          `Certo, mudei a categoria para “${correction.category.name}”.`,
+        );
+      }
+      if (correction?.action === "create") {
+        try {
+          const created = await createWhatsappCategory(correction.name, type);
+          return await confirmOrAskWhatsapp(
+            { ...previousWhatsapp, categoryId: created.id, categoryName: created.name },
+            `Criei a categoria “${created.name}” e já coloquei o gasto nela.`,
+          );
+        } catch (error: any) {
+          return await saveWhatsappTurn(
+            { ...previousWhatsapp, awaitingCategoryName: false },
+            "question",
+            `${error?.message || "Não consegui criar essa categoria."} Escolha uma das categorias existentes: ${options.map((row) => row.name).join(", ")}.`,
+          );
+        }
+      }
+      if (correction?.action === "create-prompt") {
+        return await saveWhatsappTurn(
+          { ...previousWhatsapp, awaitingCategoryName: true },
+          "question",
+          `Qual é o nome da nova categoria de ${type === "receita" ? "entrada" : "saída"}?`,
+        );
+      }
+    }
+  }
+
   const creditRef = `whatsapp-finance:${crypto.randomUUID()}`;
   const consumed = await input.db.rpc("consume_ai_credit", {
     _company_id: input.companyId,
@@ -643,8 +842,7 @@ export async function handleFinanceWhatsapp(input: {
     };
   let draft: Draft;
   try {
-    const context = await loadContext(input.db, input.companyId);
-    const previous = active.data ? normalize(active.data.draft) : null;
+    const previous = previousWhatsapp;
     const previousExplicitPayment = lastExplicitFinancePaymentMethod(active.data?.messages);
     const trustedPrevious = previous
       ? {
@@ -676,6 +874,8 @@ export async function handleFinanceWhatsapp(input: {
     if (!draft.type && draft.intent === "record_income") draft.type = "receita";
     if (!draft.paymentStatus && draft.intent === "create_bill") draft.paymentStatus = "pending";
     draft.missing = missing(draft);
+    draft.awaitingCategoryName = false;
+    const categoryUncertain = isFinanceCategoryUncertain(draft, context.categories);
     (draft as any).whatsappNumber = phoneE164;
     const commandId = active.data?.id || crypto.randomUUID();
     const messages = [
@@ -705,15 +905,27 @@ export async function handleFinanceWhatsapp(input: {
       return { authorized: true, userId, reply: answer, creditRef };
     }
     const field = draft.missing[0];
+    // Categoria incerta não vira confirmação: a MárcIA pergunta em qual
+    // categoria colocar e oferece criar uma nova, antes de qualquer registro.
+    const categoryQuestion =
+      !field && categoryUncertain
+        ? financeCategoryQuestion(
+            context.categories,
+            draft.intent === "record_income" ? "receita" : "despesa",
+            draft.categoryName,
+          )
+        : null;
     const reply = field
       ? question(field, context)
-      : `Entendi. Confira antes de eu registrar:\n\n${preview(draft)}\n\nResponda *CONFIRMAR* para salvar ou *CANCELAR*.`;
+      : categoryQuestion
+        ? `${categoryQuestion.message} Opções: ${categoryQuestion.quickReplies.join(", ")}.`
+        : `Entendi. Confira antes de eu registrar:\n\n${preview(draft)}\n\nResponda *CONFIRMAR* para salvar ou *CANCELAR*.`;
     messages.push({ role: "assistant", content: reply, at: new Date().toISOString() });
     const saved = await input.db.from("marcia_ai_command").upsert({
       id: commandId,
       company_id: input.companyId,
       user_id: userId,
-      status: field ? "question" : "ready",
+      status: field || categoryQuestion ? "question" : "ready",
       intent: draft.intent,
       messages,
       draft,

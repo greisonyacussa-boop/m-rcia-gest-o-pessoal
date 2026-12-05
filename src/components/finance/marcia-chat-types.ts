@@ -28,6 +28,13 @@ export type ChatPendingTurn = {
   quickReplies: string[];
 };
 
+export type FinanceChatCategoryOption = {
+  id: string;
+  name: string;
+  color?: string | null;
+  type: "receita" | "despesa";
+};
+
 export type MarciaChatController = {
   messages: ChatMessage[];
   phase: ChatPhase;
@@ -39,6 +46,15 @@ export type MarciaChatController = {
   setListening: (listening: boolean) => void;
   /** Texto usado quando o navegador não oferece ditado (demonstração). */
   voiceFallback?: string;
+  /** Categorias existentes do tipo do rascunho, para corrigir a categoria no cartão de confirmação. */
+  categories?: FinanceChatCategoryOption[];
+  categoryType?: "receita" | "despesa";
+  /** Se false, o seletor não oferece criar categoria (o servidor continua sendo a autoridade). */
+  canManageCategories?: boolean;
+  /** Troca a categoria do pedido pendente sem registrar nada. */
+  pickCategory?: (categoryId: string) => Promise<void>;
+  /** Cria a categoria (fluxo validado no servidor; local na demonstração) e a devolve para uso imediato. */
+  createCategory?: (input: { name: string; color: string }) => Promise<FinanceChatCategoryOption>;
 };
 
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;

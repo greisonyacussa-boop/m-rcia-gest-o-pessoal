@@ -27,6 +27,53 @@ function validateCreateInput(input: {
   return validateFinanceCategoryInput(input);
 }
 
+/**
+ * Cria a categoria com a mesma validação e checagem de duplicidade do fluxo
+ * de cadastro. Quem chama é responsável por autorizar (papel de admin da
+ * empresa) e por garantir que a empresa está operacional — a checagem de
+ * papel precede toda leitura/escrita com o cliente de serviço.
+ */
+export async function insertFinanceCategoryRow(
+  db: any,
+  data: FinanceCategoryInput,
+): Promise<FinanceCategory> {
+  const existing = await loadFinanceRows<FinanceCategoryCandidate>(({ from, to }) =>
+    db
+      .from("fin_categoria")
+      .select("id,nome,tipo,cor,company_id")
+      .eq("company_id", data.companyId)
+      .eq("tipo", data.type)
+      .order("id")
+      .range(from, to),
+  );
+  if (isFinanceCategoryDuplicate(existing, data)) {
+    throw new Error(financeCategoryDuplicateMessage(data.type));
+  }
+
+  const { data: row, error } = await db
+    .from("fin_categoria")
+    .insert({
+      company_id: data.companyId,
+      nome: data.name,
+      tipo: data.type,
+      cor: data.color,
+      ativo: true,
+    })
+    .select("id,nome,tipo,cor")
+    .single();
+  if (error) {
+    if (error.code === "23505") throw new Error(financeCategoryDuplicateMessage(data.type));
+    throw new Error(error.message);
+  }
+
+  return {
+    id: row.id,
+    name: row.nome,
+    color: row.cor,
+    type: row.tipo,
+  };
+}
+
 export const createFinanceCategory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(validateCreateInput)
@@ -40,42 +87,37 @@ export const createFinanceCategory = createServerFn({ method: "POST" })
     const { assertCompanyOperational } = await import("./plan-limits.server");
     await assertCompanyOperational(data.companyId, { superAdminBypass: access.isSuperAdmin });
 
-    // A checagem de papel acima precede toda leitura/escrita com o cliente de serviço.
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
-    const existing = await loadFinanceRows<FinanceCategoryCandidate>(({ from, to }) =>
-      db
-        .from("fin_categoria")
-        .select("id,nome,tipo,cor,company_id")
-        .eq("company_id", data.companyId)
-        .eq("tipo", data.type)
-        .order("id")
-        .range(from, to),
-    );
-    if (isFinanceCategoryDuplicate(existing, data)) {
-      throw new Error(financeCategoryDuplicateMessage(data.type));
-    }
+    return insertFinanceCategoryRow(supabaseAdmin as any, data);
+  });
 
-    const { data: row, error } = await db
+/** Categorias ativas da empresa, para o seletor de categoria do chat da MárcIA. */
+export const listFinanceCategories = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { companyId?: unknown; type?: unknown }) => {
+    const companyId = String(input?.companyId ?? "").trim();
+    if (!companyId) throw new Error("Empresa não informada.");
+    const type = input?.type;
+    if (type !== undefined && type !== "receita" && type !== "despesa")
+      throw new Error("Tipo de categoria inválido.");
+    return { companyId, type: type as FinanceCategoryType | undefined };
+  })
+  .handler(async ({ context, data }): Promise<FinanceCategory[]> => {
+    const { requireCompanyMemberAccess } = await import("./company-admin-access.server");
+    await requireCompanyMemberAccess(context.supabase, context.userId, data.companyId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const query = (supabaseAdmin as any)
       .from("fin_categoria")
-      .insert({
-        company_id: data.companyId,
-        nome: data.name,
-        tipo: data.type,
-        cor: data.color,
-        ativo: true,
-      })
       .select("id,nome,tipo,cor")
-      .single();
-    if (error) {
-      if (error.code === "23505") throw new Error(financeCategoryDuplicateMessage(data.type));
-      throw new Error(error.message);
-    }
-
-    return {
+      .eq("company_id", data.companyId)
+      .eq("ativo", true)
+      .order("nome");
+    const { data: rows, error } = data.type ? await query.eq("tipo", data.type) : await query;
+    if (error) throw new Error(error.message);
+    return (rows || []).map((row: any) => ({
       id: row.id,
       name: row.nome,
       color: row.cor,
-      type: row.tipo,
-    };
+      type: row.tipo as FinanceCategoryType,
+    }));
   });
