@@ -12,6 +12,7 @@ import {
   type FinanceBalanceEntry,
   type FinanceCardSettlement,
 } from "./finance-balance";
+import { buildCategorySpending } from "./finance-category-spending";
 
 export type FinanceDashboardSnapshot = {
   month: string;
@@ -45,6 +46,18 @@ export type FinanceDashboardSnapshot = {
     color: string;
     amountCents: number;
     share: number;
+    /** Gastos da categoria no período, do mais recente para o mais antigo. */
+    items: Array<{
+      id: string;
+      date: string;
+      description: string;
+      categoryId: string;
+      categoryName: string;
+      paymentMethod: string | null;
+      amountCents: number;
+      cardSettlement: FinanceCardSettlement;
+      status: string;
+    }>;
   }>;
   budgets: Array<{
     id: string;
@@ -346,40 +359,37 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
     );
 
     const categoryById = new Map((categories.data || []).map((row: any) => [row.id, row] as const));
-    const categorySpend = new Map<string, number>();
-    rows
-      .filter(
-        (row: any) =>
-          row.tipo === "despesa" &&
-          (row.status === "pago" || readFinanceCardSettlement(row.metadata) === "pending"),
-      )
-      .forEach((row: any) => {
-        const key = row.categoria_id || "uncategorized";
-        categorySpend.set(key, (categorySpend.get(key) || 0) + cents(row.valor_cents));
-      });
-    const categoryTotalSpendCents = Array.from(categorySpend.values()).reduce(
-      (total, amount) => total + amount,
-      0,
+    // Gastos por categoria, todos os meios juntos (cartão, Pix, dinheiro...),
+    // no período selecionado — mesma regra do gráfico consolidado da aba
+    // Cartão, com o extrato de cada categoria junto.
+    const categorySpending = buildCategorySpending(
+      rows.map((row: any) => {
+        const category = categoryById.get(row.categoria_id) as any;
+        return {
+          id: String(row.id),
+          date: String(row.competencia || "").slice(0, 10),
+          description: String(row.descricao || "Despesa"),
+          categoryId: row.categoria_id || null,
+          categoryName: category?.nome || null,
+          categoryColor: category?.cor || null,
+          paymentMethod: row.forma_pagamento || null,
+          amountCents: cents(row.valor_cents),
+          type: row.tipo,
+          status: row.status,
+          cardSettlement: readFinanceCardSettlement(row.metadata),
+        };
+      }),
+      { from, to },
     );
+    const categorySpend = new Map(
+      categorySpending.categories.map((category) => [category.id, category.amountCents] as const),
+    );
+    const categoryTotalSpendCents = categorySpending.totalCents;
     const cardPendingCents = cardPendingRows.reduce(
       (total: number, row: any) => total + cents(row.valor_cents),
       0,
     );
-    const categoryList = Array.from(categorySpend.entries())
-      .map(([id, amountCents]) => {
-        const category = categoryById.get(id) as any;
-        return {
-          id,
-          name: category?.nome || "Sem categoria",
-          color: category?.cor || "#94A3B8",
-          amountCents,
-          share: categoryTotalSpendCents
-            ? Math.round((amountCents / categoryTotalSpendCents) * 100)
-            : 0,
-        };
-      })
-      .sort((first, second) => second.amountCents - first.amountCents)
-      .slice(0, 6);
+    const categoryList = categorySpending.categories;
 
     const totalDays = daysBetween(from, to) + 1;
     const byDay = new Map<string, { income: number; expense: number; cardExpense: number }>();

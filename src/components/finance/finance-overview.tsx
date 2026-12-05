@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowDownLeft,
+  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   CalendarClock,
@@ -26,7 +27,8 @@ import {
 } from "recharts";
 import { Button } from "@/components/ui/button";
 import type { FinanceDashboardSnapshot } from "@/lib/finance-dashboard.functions";
-import { formatPeriodLabel, type FinancePeriod } from "@/lib/finance-period";
+import { PAYMENT_METHOD_LABELS, formatPeriodLabel, type FinancePeriod } from "@/lib/finance-period";
+import { OTHERS_CATEGORY_ID, groupCategorySpendingForChart } from "@/lib/finance-category-spending";
 import { PeriodFilter } from "./period-filter";
 import type { FinanceLinks } from "./finance-links";
 
@@ -379,17 +381,94 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
 }
 
 function Categories({ data }: { data: FinanceOverviewData }) {
-  const slices = data.categories.length
-    ? data.categories.map((item) => ({
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Cartão, Pix e os demais meios somados juntos no período selecionado.
+  // As maiores categorias viram fatias; o restante é agrupado em "Outras",
+  // para a soma das fatias ser sempre igual ao total do centro do gráfico.
+  const chart = useMemo(() => groupCategorySpendingForChart(data.categories), [data.categories]);
+  const selected = selectedId
+    ? chart.entries.find((entry) => entry.id === selectedId) || null
+    : null;
+  const slices = chart.entries.length
+    ? chart.entries.map((item) => ({
         name: item.name,
         value: item.amountCents,
         color: item.color,
       }))
     : [{ name: "Sem gastos", value: 1, color: "#E2E8F0" }];
+
+  if (selected) {
+    const isOthers = selected.id === OTHERS_CATEGORY_ID;
+    return (
+      <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
+        <button
+          type="button"
+          onClick={() => setSelectedId(null)}
+          className="inline-flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-extrabold text-[color:var(--brand-text)] hover:bg-muted/60"
+        >
+          <ArrowLeft className="size-3.5" /> Voltar para categorias
+        </button>
+        <div className="mt-2 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 font-display text-base font-black">
+              <span
+                className="size-2.5 shrink-0 rounded-full"
+                style={{ background: selected.color }}
+              />
+              <span className="truncate">{selected.name}</span>
+            </h2>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {formatPeriodLabel(data.period)} · {selected.items.length} gasto(s) · cartão, Pix e
+              outros meios juntos
+            </p>
+          </div>
+          <strong className="shrink-0 font-display text-base font-black tabular-nums">
+            {money(selected.amountCents)}
+          </strong>
+        </div>
+        <div className="mt-3 max-h-72 space-y-1 overflow-y-auto pr-1">
+          {selected.items.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-center gap-3 rounded-xl px-1 py-2 text-xs odd:bg-muted/40"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-bold">{item.description}</div>
+                <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                  {new Date(`${item.date}T12:00:00`).toLocaleDateString("pt-BR", {
+                    day: "2-digit",
+                    month: "short",
+                  })}
+                  {isOthers ? ` · ${item.categoryName}` : ""}
+                  {" · "}
+                  {item.paymentMethod
+                    ? PAYMENT_METHOD_LABELS[item.paymentMethod] || item.paymentMethod
+                    : "Pagamento não informado"}
+                  {item.cardSettlement === "pending" ? " · Cartão a pagar" : ""}
+                  {item.cardSettlement === "paid" ? " · Cartão pago" : ""}
+                </div>
+              </div>
+              <strong className="shrink-0 tabular-nums">{money(item.amountCents)}</strong>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-sm">
+          <span className="font-bold text-muted-foreground">Total da categoria</span>
+          <strong className="font-display font-black tabular-nums">
+            {money(selected.amountCents)}
+          </strong>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
       <h2 className="font-display text-base font-black">Maiores categorias</h2>
-      <p className="text-[11px] text-muted-foreground">Onde mais foram os gastos</p>
+      <p className="text-[11px] text-muted-foreground">
+        Onde mais foram os gastos · cartão, Pix e outros meios juntos ·{" "}
+        {formatPeriodLabel(data.period)}
+      </p>
       <div className="mt-2 flex items-center gap-4 xl:flex-col xl:items-stretch">
         <div className="relative h-[130px] w-[130px] shrink-0 xl:mx-auto">
           <ResponsiveContainer width="100%" height="100%">
@@ -401,6 +480,11 @@ function Categories({ data }: { data: FinanceOverviewData }) {
                 outerRadius={60}
                 paddingAngle={3}
                 strokeWidth={0}
+                style={{ cursor: chart.entries.length ? "pointer" : "default" }}
+                onClick={(_: any, index: number) => {
+                  const entry = chart.entries[index];
+                  if (entry) setSelectedId(entry.id);
+                }}
               >
                 {slices.map((item) => (
                   <Cell key={item.name} fill={item.color} />
@@ -415,16 +499,28 @@ function Categories({ data }: { data: FinanceOverviewData }) {
           </div>
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
-          {data.categories.slice(0, 5).map((item) => (
-            <div key={item.id} className="flex items-center gap-2 text-xs">
+          {chart.entries.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setSelectedId(item.id)}
+              aria-label={`Ver extrato de ${item.name}`}
+              title="Ver extrato da categoria"
+              className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left text-xs transition hover:bg-muted/60"
+            >
               <span className="size-2 shrink-0 rounded-full" style={{ background: item.color }} />
               <span className="min-w-0 flex-1 truncate font-semibold">{item.name}</span>
               <span className="text-muted-foreground">{item.share}%</span>
               <strong className="tabular-nums">{money(item.amountCents)}</strong>
-            </div>
+            </button>
           ))}
-          {!data.categories.length && (
+          {!chart.entries.length && (
             <p className="text-xs text-muted-foreground">Nenhuma saída registrada no período.</p>
+          )}
+          {chart.entries.length > 0 && (
+            <p className="pt-1 text-[11px] text-muted-foreground">
+              Toque numa categoria para ver o extrato detalhado dela.
+            </p>
           )}
         </div>
       </div>
