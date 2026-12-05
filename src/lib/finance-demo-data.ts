@@ -8,6 +8,7 @@ import type {
   FinanceTransactionDetail,
 } from "./finance-dashboard.functions";
 import { calculateFinanceBalance, getFinanceCashDate } from "./finance-balance";
+import { buildCategorySpending } from "./finance-category-spending";
 import { addDays, daysBetween, isWithin, toIsoDate } from "./finance-period";
 
 const CATEGORIES: Record<string, string> = {
@@ -630,19 +631,26 @@ export function buildDemoSnapshot(
     pendingExpenseCents,
     leftoverCents,
   } = balance;
-  const byCategory = new Map<string, number>();
-  rows
-    .filter((t) => t.type === "despesa" && (t.status === "pago" || t.cardSettlement === "pending"))
-    .forEach((t) =>
-      byCategory.set(
-        t.category || "Sem categoria",
-        (byCategory.get(t.category || "Sem categoria") || 0) + t.amountCents,
-      ),
-    );
-  const categoryTotalSpendCents = Array.from(byCategory.values()).reduce(
-    (total, amount) => total + amount,
-    0,
+  // Gastos por categoria, todos os meios juntos (cartão, Pix, dinheiro...),
+  // no período selecionado — mesma regra do painel real, com o extrato de
+  // cada categoria junto. A lista é fictícia e local, sem escrita no banco.
+  const categorySpending = buildCategorySpending(
+    rows.map((t) => ({
+      id: t.id,
+      date: t.date.slice(0, 10),
+      description: t.description,
+      categoryId: t.category || null,
+      categoryName: t.category,
+      categoryColor: t.categoryColor,
+      paymentMethod: t.paymentMethod,
+      amountCents: t.amountCents,
+      type: t.type,
+      status: t.status,
+      cardSettlement: t.cardSettlement,
+    })),
+    period,
   );
+  const categoryTotalSpendCents = categorySpending.totalCents;
   const cardPendingCents = transactions
     .filter(
       (transaction) =>
@@ -651,18 +659,11 @@ export function buildDemoSnapshot(
         transaction.cardSettlement === "pending",
     )
     .reduce((total, transaction) => total + transaction.amountCents, 0);
-  const categories = Array.from(byCategory.entries())
-    .map(([name, amountCents]) => ({
-      id: name,
-      name,
-      color: CATEGORIES[name] || "#94A3B8",
-      amountCents,
-      share: categoryTotalSpendCents
-        ? Math.round((amountCents / categoryTotalSpendCents) * 100)
-        : 0,
-    }))
-    .sort((a, b) => b.amountCents - a.amountCents)
-    .slice(0, 6);
+  const categories = categorySpending.categories.map((category) => ({
+    ...category,
+    // A demonstração identifica a categoria pelo nome; o painel real usa o id.
+    id: category.name,
+  }));
   const days = daysBetween(period.from, period.to) + 1;
   const cashflow = Array.from({ length: days }, (_, i) => {
     const date = addDays(period.from, i);
