@@ -163,7 +163,24 @@ export function FinanceCardOverview({
   paymentPanel?: ReactNode;
 }) {
   const [categoryScope, setCategoryScope] = useState<CategoryScope>("allPayments");
+  const [monthFilter, setMonthFilter] = useState<string>("all");
   const monthGroups = useMemo(() => buildMonthGroups(data.items), [data.items]);
+  // Se a competência escolhida sumir do histórico (ex.: depois de um pagamento),
+  // volta sozinho para "Todos os meses" em vez de mostrar a tela vazia.
+  const activeMonthFilter = monthGroups.some((group) => group.month === monthFilter)
+    ? monthFilter
+    : "all";
+  const visibleMonthGroups = useMemo(
+    () =>
+      activeMonthFilter === "all"
+        ? monthGroups
+        : monthGroups.filter((group) => group.month === activeMonthFilter),
+    [monthGroups, activeMonthFilter],
+  );
+  const selectedMonthGroup =
+    activeMonthFilter === "all"
+      ? null
+      : monthGroups.find((group) => group.month === activeMonthFilter) || null;
   const payments = useMemo(() => buildPaymentGroups(data.items), [data.items]);
   const allCategories = useMemo(() => categoryTotals(data.items), [data.items]);
   const openCategories = useMemo(
@@ -275,18 +292,67 @@ export function FinanceCardOverview({
       ) : null}
 
       <section className="space-y-3">
-        <div>
-          <h2 className="font-display text-lg font-black">Gastos mês a mês</h2>
-          <p className="text-xs text-muted-foreground">
-            Cada compra continua ligada ao mês e à categoria em que foi registrada.
-          </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="font-display text-lg font-black">Gastos mês a mês</h2>
+            <p className="text-xs text-muted-foreground">
+              Cada compra continua ligada ao mês e à categoria em que foi registrada.
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-[11px] font-bold text-muted-foreground">
+            Ver gastos do mês
+            <select
+              value={activeMonthFilter}
+              onChange={(event) => setMonthFilter(event.target.value)}
+              aria-label="Filtrar gastos do cartão por mês"
+              className="h-9 max-w-[240px] rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)]"
+            >
+              <option value="all">Todos os meses</option>
+              {monthGroups.map((group) => (
+                <option key={group.month} value={group.month}>
+                  {group.month === "sem-data"
+                    ? "Sem competência"
+                    : monthLabel(group.month)}{" "}
+                  · {financeMoney(group.totalCents)}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-        {monthGroups.length ? (
+
+        {selectedMonthGroup ? (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-border bg-muted/40 px-4 py-3 text-xs font-semibold">
+            <span className="font-display text-sm font-black capitalize">
+              {selectedMonthGroup.month === "sem-data"
+                ? "Sem competência"
+                : monthLabel(selectedMonthGroup.month)}
+            </span>
+            <span className="text-muted-foreground">
+              {selectedMonthGroup.items.length} compra(s)
+            </span>
+            <span>Total {financeMoney(selectedMonthGroup.totalCents)}</span>
+            <span className="text-violet-700 dark:text-violet-300">
+              Em aberto {financeMoney(selectedMonthGroup.pendingCents)}
+            </span>
+            <span className="text-emerald-700 dark:text-emerald-300">
+              Quitado {financeMoney(selectedMonthGroup.paidCents)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setMonthFilter("all")}
+              className="ml-auto rounded-lg border border-border px-2.5 py-1 text-[11px] font-bold text-muted-foreground hover:text-foreground"
+            >
+              Limpar mês
+            </button>
+          </div>
+        ) : null}
+
+        {visibleMonthGroups.length ? (
           <div className="space-y-2">
-            {monthGroups.map((group, index) => (
+            {visibleMonthGroups.map((group, index) => (
               <details
                 key={group.month}
-                open={index === 0}
+                open={activeMonthFilter !== "all" || index === 0}
                 className="rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]"
               >
                 <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-2 p-4">
