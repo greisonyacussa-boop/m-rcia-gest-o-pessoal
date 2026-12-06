@@ -60,6 +60,62 @@ export const OTHERS_CATEGORY_NAME = "Outras";
 /** Fatias mostradas no gráfico antes de agrupar o restante em "Outras". */
 export const FINANCE_CATEGORY_CHART_MAX_SLICES = 5;
 
+/**
+ * Cores de reserva para as fatias do gráfico, usadas só quando a cor da
+ * categoria está ausente ou repetida — assim cada fatia fica distinguível
+ * mesmo com muitas categorias. A cor cadastrada da categoria é sempre
+ * preservada quando ela ainda não foi usada por outra fatia.
+ */
+export const FINANCE_CATEGORY_CHART_PALETTE = [
+  "#8B5CF6",
+  "#3B82F6",
+  "#10B981",
+  "#F59E0B",
+  "#F43F5E",
+  "#14B8A6",
+  "#F97316",
+  "#84CC16",
+  "#6366F1",
+  "#EC4899",
+  "#06B6D4",
+  "#A855F7",
+] as const;
+
+/**
+ * Garante uma cor distinta por fatia, preservando a cor da categoria quando
+ * possível. Categorias sem cor cadastrada (cinza padrão) ou com a mesma cor
+ * de outra fatia recebem a próxima cor livre da paleta, em ordem.
+ */
+export function ensureDistinctChartColors<T extends { color: string }>(
+  entries: readonly T[],
+): (T & { color: string })[] {
+  const used = new Set<string>();
+  let paletteIndex = 0;
+  return entries.map((entry) => {
+    const wanted = entry.color.trim().toLowerCase();
+    if (wanted && !used.has(wanted)) {
+      used.add(wanted);
+      return { ...entry, color: entry.color };
+    }
+    // Procura uma cor livre na paleta, no máximo uma volta completa: com
+    // mais categorias do que cores na paleta, as cores voltam a se repetir
+    // (a legenda continua distinguindo cada categoria pelo nome e valor).
+    let color =
+      FINANCE_CATEGORY_CHART_PALETTE[paletteIndex % FINANCE_CATEGORY_CHART_PALETTE.length];
+    paletteIndex += 1;
+    for (
+      let attempt = 0;
+      attempt < FINANCE_CATEGORY_CHART_PALETTE.length && used.has(color.toLowerCase());
+      attempt += 1
+    ) {
+      color = FINANCE_CATEGORY_CHART_PALETTE[paletteIndex % FINANCE_CATEGORY_CHART_PALETTE.length];
+      paletteIndex += 1;
+    }
+    used.add(color.toLowerCase());
+    return { ...entry, color };
+  });
+}
+
 /** Verdadeiro quando o lançamento conta no total de gastos por categoria. */
 export function isCountedCategoryExpense(entry: FinanceCategorySpendingEntry): boolean {
   if (entry.type !== "despesa") return false;
@@ -131,19 +187,27 @@ export type FinanceCategoryChartEntry = FinanceCategorySpending & {
 };
 
 /**
- * Prepara as fatias do gráfico: as maiores categorias, e o restante agrupado
- * em "Outras" quando houver mais categorias do que o limite. A soma das
- * fatias é sempre igual ao total — nada fica escondido fora do gráfico.
+ * Prepara as fatias do gráfico. Por padrão, mostra as maiores categorias e
+ * agrupa o restante em "Outras" quando houver mais categorias do que o
+ * limite. Com `{ showAll: true }`, mostra todas as categorias
+ * individualmente, sem agrupar — cada uma com a sua própria fatia, cor,
+ * percentual e extrato. Nos dois casos a soma das fatias é sempre igual ao
+ * total, e cada fatia fica com uma cor distinta das demais.
  */
 export function groupCategorySpendingForChart(
   categories: readonly FinanceCategorySpending[],
   maxShown: number = FINANCE_CATEGORY_CHART_MAX_SLICES,
+  options?: { showAll?: boolean },
 ): { totalCents: number; entries: FinanceCategoryChartEntry[] } {
   const totalCents = categories.reduce((total, category) => total + category.amountCents, 0);
-  if (categories.length <= maxShown) {
+  const toEntry = (category: FinanceCategorySpending): FinanceCategoryChartEntry => ({
+    ...category,
+    categoryIds: [category.id],
+  });
+  if (options?.showAll || categories.length <= maxShown) {
     return {
       totalCents,
-      entries: categories.map((category) => ({ ...category, categoryIds: [category.id] })),
+      entries: ensureDistinctChartColors(categories.map(toEntry)),
     };
   }
   const shown = categories.slice(0, maxShown);
@@ -152,8 +216,8 @@ export function groupCategorySpendingForChart(
   const othersAmountCents = rest.reduce((total, category) => total + category.amountCents, 0);
   return {
     totalCents,
-    entries: [
-      ...shown.map((category) => ({ ...category, categoryIds: [category.id] })),
+    entries: ensureDistinctChartColors([
+      ...shown.map(toEntry),
       {
         id: OTHERS_CATEGORY_ID,
         name: OTHERS_CATEGORY_NAME,
@@ -163,6 +227,6 @@ export function groupCategorySpendingForChart(
         items: othersItems,
         categoryIds: rest.map((category) => category.id),
       },
-    ],
+    ]),
   };
 }

@@ -147,6 +147,113 @@ describe("gastos por categoria na aba inicial: todos os meios juntos no mês", (
   });
 });
 
+describe("gráfico completo na aba inicial: todas as categorias, sem Outras", () => {
+  test("com mais de 5 categorias, showAll mostra cada uma com a sua fatia e o seu extrato", () => {
+    // Mesmos valores do print: 9 categorias somando R$ 4.047,00.
+    const amounts = [162800, 78000, 67700, 50000, 11800, 10000, 9000, 8000, 7400];
+    const entries = amounts.map((amountCents, index) =>
+      entry({
+        id: `cat-${index}`,
+        categoryId: `cat-${index}`,
+        categoryName: `Categoria ${index}`,
+        categoryColor: `#${(index + 1).toString(16).padStart(6, "0")}`,
+        amountCents,
+      }),
+    );
+    const { totalCents, categories } = buildCategorySpending(entries, DECEMBER);
+    expect(totalCents).toBe(404700);
+    expect(categories).toHaveLength(9);
+    const chart = groupCategorySpendingForChart(categories, undefined, { showAll: true });
+    expect(chart.totalCents).toBe(404700);
+    expect(chart.entries).toHaveLength(9);
+    expect(chart.entries.some((item) => item.id === OTHERS_CATEGORY_ID)).toBe(false);
+    expect(chart.entries.reduce((sum, item) => sum + item.amountCents, 0)).toBe(404700);
+    // A menor categoria continua listada e o extrato dela soma o total dela.
+    const smallest = chart.entries.find((item) => item.amountCents === 7400);
+    expect(smallest?.name).toBe("Categoria 8");
+    expect(smallest?.items).toHaveLength(1);
+    expect(smallest?.items.reduce((sum, item) => sum + item.amountCents, 0)).toBe(7400);
+    for (const item of chart.entries) {
+      expect(item.items.reduce((sum, row) => sum + row.amountCents, 0)).toBe(item.amountCents);
+    }
+  });
+
+  test("sem showAll, o agrupamento em Outras continua como antes", () => {
+    const amounts = [162800, 78000, 67700, 50000, 11800, 10000, 9000, 8000, 7400];
+    const entries = amounts.map((amountCents, index) =>
+      entry({
+        id: `cat-${index}`,
+        categoryId: `cat-${index}`,
+        categoryName: `Categoria ${index}`,
+        amountCents,
+      }),
+    );
+    const { categories } = buildCategorySpending(entries, DECEMBER);
+    const chart = groupCategorySpendingForChart(categories);
+    expect(chart.entries).toHaveLength(6);
+    expect(chart.entries.find((item) => item.id === OTHERS_CATEGORY_ID)?.amountCents).toBe(34400);
+  });
+
+  test("cores repetidas ou ausentes ganham cores distintas; a cor cadastrada é preservada", () => {
+    const entries = Array.from({ length: 7 }, (_, index) =>
+      entry({
+        id: `sem-cor-${index}`,
+        categoryId: `sem-cor-${index}`,
+        categoryName: `Sem cor ${index}`,
+        categoryColor: "#94A3B8",
+        amountCents: 1000 * (index + 1),
+      }),
+    );
+    const { categories } = buildCategorySpending(entries, DECEMBER);
+    const chart = groupCategorySpendingForChart(categories, undefined, { showAll: true });
+    const colors = chart.entries.map((item) => item.color.toLowerCase());
+    expect(new Set(colors).size).toBe(7);
+    // Uma categoria com cor própria e distinta mantém a cor cadastrada.
+    const withOwnColor = buildCategorySpending(
+      [
+        entry({ id: "a", categoryId: "a", categoryName: "A", categoryColor: "#123456" }),
+        entry({ id: "b", categoryId: "b", categoryName: "B", categoryColor: "#94A3B8" }),
+      ],
+      DECEMBER,
+    );
+    const ownChart = groupCategorySpendingForChart(withOwnColor.categories, undefined, {
+      showAll: true,
+    });
+    expect(ownChart.entries.find((item) => item.id === "a")?.color).toBe("#123456");
+  });
+
+  test("com mais categorias do que cores na paleta, nenhuma some da lista", () => {
+    const entries = Array.from({ length: 15 }, (_, index) =>
+      entry({
+        id: `sem-cor-${index}`,
+        categoryId: `sem-cor-${index}`,
+        categoryName: `Sem cor ${index}`,
+        categoryColor: "#94A3B8",
+        amountCents: 1000 * (index + 1),
+      }),
+    );
+    const { categories } = buildCategorySpending(entries, DECEMBER);
+    const chart = groupCategorySpendingForChart(categories, undefined, { showAll: true });
+    expect(chart.entries).toHaveLength(15);
+    expect(chart.entries.reduce((sum, item) => sum + item.amountCents, 0)).toBe(120000);
+    expect(chart.entries.some((item) => item.id === OTHERS_CATEGORY_ID)).toBe(false);
+  });
+
+  test("demo: showAll lista todas as categorias da demonstração, sem Outras", () => {
+    const transactions = buildDemoTransactions(new Date("2026-12-05T12:00:00"));
+    const snapshot = buildDemoSnapshot(transactions, DECEMBER);
+    expect(snapshot.categories.length).toBeGreaterThan(0);
+    const chart = groupCategorySpendingForChart(snapshot.categories, undefined, {
+      showAll: true,
+    });
+    expect(chart.entries).toHaveLength(snapshot.categories.length);
+    expect(chart.entries.some((item) => item.id === OTHERS_CATEGORY_ID)).toBe(false);
+    expect(chart.entries.reduce((sum, item) => sum + item.amountCents, 0)).toBe(
+      snapshot.totals.categorySpendCents,
+    );
+  });
+});
+
 describe("demonstração: mesmas regras, sem escrita no banco", () => {
   test("o extrato de cada categoria soma o total dela e o gráfico soma o total do mês", () => {
     const transactions = buildDemoTransactions(new Date("2026-12-05T12:00:00"));
@@ -183,6 +290,13 @@ describe("fiação: painel real, demo e aba inicial usam a mesma agregação", (
     expect(overview).toContain("Total da categoria");
     expect(overview).toContain("PAYMENT_METHOD_LABELS");
     expect(overview).toContain("cartão, Pix e outros meios juntos");
+    // A inicial mostra todas as categorias, sem agrupar em "Outras".
+    expect(overview).toContain("showAll: true");
+    expect(overview).toContain("Gastos por categoria");
+    expect(overview).toContain("Todas as categorias");
+    // A legenda rola quando há muitas categorias, em vez de cortar a lista.
+    expect(overview).toContain("max-h-64");
+    expect(overview).toContain("overflow-y-auto");
     const dashboard = readFileSync(
       new URL("../src/lib/finance-dashboard.functions.ts", import.meta.url),
       "utf8",

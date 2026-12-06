@@ -23,7 +23,7 @@ O Remix leva o código e a estrutura do banco, mas não leva usuários, dados fi
 
 ## Experiência do assinante
 
-- **Início:** visão consolidada, saldo, entradas, saídas, projeção e leitura da MárcIA; o gráfico “Maiores categorias” soma cartão, Pix e os demais meios juntos no mês selecionado, e um toque numa categoria abre o extrato detalhado dela;
+- **Início:** visão consolidada, saldo, entradas, saídas, projeção e leitura da MárcIA; o gráfico “Gastos por categoria” mostra todas as categorias, somando cartão, Pix e os demais meios juntos no mês selecionado, e um toque numa categoria abre o extrato detalhado dela;
 - **Movimentações:** receitas, despesas, contas futuras, anexos e recorrências;
 - **Contas e cartões:** saldos, limites, faturas e vencimentos;
 - **Orçamentos:** limites por categoria com alertas de consumo;

@@ -383,9 +383,14 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
 function Categories({ data }: { data: FinanceOverviewData }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Cartão, Pix e os demais meios somados juntos no período selecionado.
-  // As maiores categorias viram fatias; o restante é agrupado em "Outras",
-  // para a soma das fatias ser sempre igual ao total do centro do gráfico.
-  const chart = useMemo(() => groupCategorySpendingForChart(data.categories), [data.categories]);
+  // Todas as categorias aparecem individualmente no gráfico e na legenda —
+  // nada é agrupado em "Outras" aqui — e a soma das fatias é sempre igual
+  // ao total do centro do gráfico. Fatias pequenas continuam acessíveis
+  // pela legenda, que rola quando há muitas categorias.
+  const chart = useMemo(
+    () => groupCategorySpendingForChart(data.categories, undefined, { showAll: true }),
+    [data.categories],
+  );
   const selected = selectedId
     ? chart.entries.find((entry) => entry.id === selectedId) || null
     : null;
@@ -464,15 +469,18 @@ function Categories({ data }: { data: FinanceOverviewData }) {
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
-      <h2 className="font-display text-base font-black">Maiores categorias</h2>
+      <h2 className="font-display text-base font-black">Gastos por categoria</h2>
       <p className="text-[11px] text-muted-foreground">
-        Onde mais foram os gastos · cartão, Pix e outros meios juntos ·{" "}
-        {formatPeriodLabel(data.period)}
+        Todas as categorias · cartão, Pix e outros meios juntos · {formatPeriodLabel(data.period)}
       </p>
       <div className="mt-2 flex items-center gap-4 xl:flex-col xl:items-stretch">
         <div className="relative h-[130px] w-[130px] shrink-0 xl:mx-auto">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
+              <Tooltip
+                formatter={(value: any) => money(Number(value))}
+                contentStyle={{ borderRadius: 12, fontSize: 12 }}
+              />
               <Pie
                 data={slices}
                 dataKey="value"
@@ -486,8 +494,8 @@ function Categories({ data }: { data: FinanceOverviewData }) {
                   if (entry) setSelectedId(entry.id);
                 }}
               >
-                {slices.map((item) => (
-                  <Cell key={item.name} fill={item.color} />
+                {slices.map((item, index) => (
+                  <Cell key={chart.entries[index]?.id ?? item.name} fill={item.color} />
                 ))}
               </Pie>
             </PieChart>
@@ -498,7 +506,7 @@ function Categories({ data }: { data: FinanceOverviewData }) {
             </strong>
           </div>
         </div>
-        <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="max-h-64 min-w-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
           {chart.entries.map((item) => (
             <button
               key={item.id}
