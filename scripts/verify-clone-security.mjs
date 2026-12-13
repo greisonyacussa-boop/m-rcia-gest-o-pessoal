@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
-const lovableEnv = readFileSync(new URL("../.env", import.meta.url), "utf8");
+const publicEnv = readFileSync(new URL("../.env", import.meta.url), "utf8");
 const gitignore = readFileSync(new URL("../.gitignore", import.meta.url), "utf8");
 
 const migration = readFileSync(
@@ -143,15 +143,15 @@ function mustContain(source, fragment, message) {
   assert.ok(source.includes(fragment), message);
 }
 
-const lovableEnvNames = lovableEnv
+const publicEnvNames = publicEnv
   .split(/\r?\n/u)
   .map((line) => line.trim())
   .filter((line) => line && !line.startsWith("#"))
   .map((line) => line.split("=", 1)[0])
   .sort();
 
-const lovableEnvValues = Object.fromEntries(
-  lovableEnv
+const publicEnvValues = Object.fromEntries(
+  publicEnv
     .split(/\r?\n/u)
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith("#"))
@@ -164,7 +164,7 @@ const lovableEnvValues = Object.fromEntries(
 );
 
 assert.deepEqual(
-  lovableEnvNames,
+  publicEnvNames,
   [
     "SUPABASE_PROJECT_ID",
     "SUPABASE_PUBLISHABLE_KEY",
@@ -173,36 +173,36 @@ assert.deepEqual(
     "VITE_SUPABASE_PUBLISHABLE_KEY",
     "VITE_SUPABASE_URL",
   ],
-  "the committed Lovable .env must contain only the six generated public Cloud bindings",
+  "the committed .env must contain only the six public Supabase bindings",
 );
-for (const name of lovableEnvNames) {
+for (const name of publicEnvNames) {
   assert.match(
-    lovableEnv,
+    publicEnv,
     new RegExp(`^${name}=[^\\r\\n]+$`, "mu"),
-    `${name} must be populated so Lovable can rewrite it for each Remix`,
+    `${name} must be populated so each clone points at its own Supabase project`,
   );
 }
 for (const suffix of ["PROJECT_ID", "PUBLISHABLE_KEY", "URL"]) {
   assert.equal(
-    lovableEnvValues[`SUPABASE_${suffix}`],
-    lovableEnvValues[`VITE_SUPABASE_${suffix}`],
-    `runtime and browser ${suffix} must point to the same Lovable Cloud backend`,
+    publicEnvValues[`SUPABASE_${suffix}`],
+    publicEnvValues[`VITE_SUPABASE_${suffix}`],
+    `runtime and browser ${suffix} must point to the same Supabase backend`,
   );
 }
 assert.match(
-  lovableEnvValues.SUPABASE_PUBLISHABLE_KEY,
+  publicEnvValues.SUPABASE_PUBLISHABLE_KEY,
   /^sb_publishable_[A-Za-z0-9_-]+$/u,
   "the committed Cloud key must be publishable, never a secret or service-role key",
 );
 assert.equal(
-  lovableEnvValues.SUPABASE_URL,
-  `https://${lovableEnvValues.SUPABASE_PROJECT_ID}.supabase.co`,
+  publicEnvValues.SUPABASE_URL,
+  `https://${publicEnvValues.SUPABASE_PROJECT_ID}.supabase.co`,
   "the committed Cloud URL and project id must describe the same backend",
 );
-mustContain(gitignore, "!.env", "Lovable requires the generated public .env to be versioned");
+mustContain(gitignore, "!.env", "the public-bindings .env stays versioned for builds");
 assert.ok(
-  !/^SUPABASE_(?!PROJECT_ID|PUBLISHABLE_KEY|URL)/mu.test(lovableEnv) &&
-    !/sb_secret_|service[_-]?role|password|private[_-]?key|token/iu.test(lovableEnv),
+  !/^SUPABASE_(?!PROJECT_ID|PUBLISHABLE_KEY|URL)/mu.test(publicEnv) &&
+    !/sb_secret_|service[_-]?role|password|private[_-]?key|token/iu.test(publicEnv),
   "private Supabase bindings and secrets must not be committed to .env",
 );
 
@@ -960,7 +960,7 @@ mustContain(
 mustContain(
   migration,
   "SET super_admin_emails = '{}'::text[]",
-  "an unclaimed Remix must not inherit the template allowlist",
+  "an unclaimed clone must not inherit the template allowlist",
 );
 mustContain(
   migration,
@@ -1254,7 +1254,7 @@ for (const fragment of [
 mustContain(brandStorageMigration, "5242880", "brand uploads must be capped at 5 MB");
 assert.ok(
   /'clone-brand-assets',\s*'clone-brand-assets',\s*false,/.test(brandStorageMigration),
-  "brand assets must use a private bucket for Lovable workspace portability",
+  "brand assets must use a private bucket for clone portability",
 );
 assert.ok(
   !brandStorageMigration.includes("image/svg+xml"),
@@ -1324,7 +1324,7 @@ mustContain(
 mustContain(
   brandStorageServer,
   ".storage.createBucket",
-  "a Remix must provision a missing brand bucket server-side",
+  "a clone must provision a missing brand bucket server-side",
 );
 mustContain(
   brandStorageServer,

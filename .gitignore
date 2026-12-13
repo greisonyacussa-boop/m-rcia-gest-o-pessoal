@@ -16,8 +16,8 @@ dist-ssr
 .nitro
 *.local
 
-# Lovable Cloud requires its generated public bindings in .env so
-# previews, publishes and Remixes receive their own backend connection.
+# O .env versionado contém só os seis bindings públicos do Supabase
+# (URL, project id e publishable key); segredos nunca entram nele.
 .env.*
 !.env
 !.env.example

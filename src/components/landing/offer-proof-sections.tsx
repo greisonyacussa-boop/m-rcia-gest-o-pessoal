@@ -234,7 +234,7 @@ export function ValueStackSection({
                 <div>
                   <div className="text-base font-black">A base já nasce pronta para adaptar</div>
                   <p className="mt-1 max-w-2xl text-sm font-medium leading-6 text-violet-100/80">
-                    A clonagem ou o remix dependem das permissões da plataforma e do projeto. A
+                    A clonagem depende das permissões do projeto e da licença de uso. A
                     estrutura visual e operacional, porém, foi organizada para facilitar essa
                     personalização.
                   </p>

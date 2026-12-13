@@ -95,7 +95,7 @@ function PlanosPage() {
   async function load() {
     setLoading(true);
     try {
-      // Fresh Lovable remixes can inherit the historical bootstrap function.
+      // Fresh clones can inherit the historical bootstrap function.
       // Normalize the offer before the owner can see or sell stale prices.
       await ensureCanonicalPlans();
     } catch (error) {

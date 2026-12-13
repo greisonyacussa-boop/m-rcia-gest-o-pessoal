@@ -8,18 +8,21 @@ voz / texto / foto / WhatsApp → entendimento → pergunta curta → confirmaç
 
 ## Modelo TurboSaaS
 
-A MárcIA é entregue como um projeto **Lovable-native** para o aluno clonar, personalizar e vender com sua própria marca.
+A MárcIA roda hoje em **GitHub + Supabase + Vercel**, sem depender da Lovable: código neste repositório, banco/autenticação/storage no Supabase, deploy na Vercel e IA Muse Ember gratuita via OpenRouter.
 
-O fluxo do aluno é:
+> Histórico: a distribuição para alunos já foi feita por Remix na Lovable (ver `MANUAL.md`, mantido como registro). O novo modelo de entrega de clones ainda depende de decisão do proprietário; até lá, não prometa Remix/clonagem automática ao aluno.
 
-1. abrir o projeto oficial na Lovable e clicar em **Remix**;
-2. criar a primeira conta do clone, que assume uma única vez o papel de proprietário e super admin;
-3. voltar à TurboSaaS Academy para definir nome, logo, cores, público e oferta;
-4. copiar o prompt de personalização e aplicar no projeto clonado;
-5. configurar planos, trial, créditos, Stripe e WhatsApp no painel Master;
-6. publicar a versão de teste, conferir os fluxos reais e então lançar.
+O fluxo de uma nova instalação é:
 
-O Remix leva o código e a estrutura do banco, mas não leva usuários, dados financeiros, segredos, conexões, domínios ou estado de publicação do projeto-mãe. Cada clone é independente.
+1. clonar este repositório e criar um projeto Supabase próprio, aplicando o schema/migrations;
+2. configurar as variáveis de ambiente (`.env.example`) e fazer deploy na Vercel;
+3. criar a primeira conta da instalação, que assume uma única vez o papel de proprietário e super admin;
+4. voltar à TurboSaaS Academy para definir nome, logo, cores, público e oferta;
+5. copiar o prompt de personalização e aplicar no código do clone (GitHub);
+6. configurar planos, trial, créditos, Stripe e WhatsApp no painel Master;
+7. publicar a versão de teste, conferir os fluxos reais e então lançar.
+
+Um clone novo não leva usuários, dados financeiros, segredos, conexões, domínios ou estado de publicação da instalação original. Cada instalação é independente.
 
 ## Experiência do assinante
 
@@ -64,10 +67,11 @@ Contas futuras e recorrências entram no calendário financeiro. O sistema avisa
 
 ## Stack
 
-- Lovable + TanStack Start;
+- TanStack Start + Vite (configuração padrão, sem wrapper de plataforma);
 - React 19 + TypeScript;
 - Tailwind CSS + Radix/shadcn;
-- Lovable Cloud para banco, autenticação, storage e funções;
+- Supabase para banco, autenticação e storage;
+- Vercel para hospedagem/deploy;
 - Muse Ember 1.1 gratuito via OpenRouter para entendimento e organização financeira (50 chamadas/dia no total sem comprar créditos; chave gratuita salva no Master);
 - Evolution API para WhatsApp;
 - Stripe para assinaturas;
@@ -81,23 +85,23 @@ Contas futuras e recorrências entram no calendário financeiro. O sistema avisa
 - o celular do WhatsApp precisa ser vinculado ao usuário correto;
 - confirmações financeiras são explícitas;
 - imagens de comprovantes ficam vinculadas à conta protegida;
-- o Remix não copia dados nem segredos do projeto original.
+- um clone novo não copia dados nem segredos da instalação original.
 
-## Desenvolvimento sem gastar créditos de edição
+## Desenvolvimento
 
-O projeto nasce na Lovable e depois conecta o Git Sync. Mudanças de código podem ser feitas neste repositório e enviadas ao branch sincronizado sem usar o chat de edição da Lovable. A publicação continua sendo feita pela Lovable.
+O código vive neste repositório GitHub e o deploy de produção é feito pela Vercel a partir do branch principal. Mudanças entram por branch + pull request revisado antes do merge.
 
 ```bash
-npm install
-npm run test:finance-rebuild
-npm run test:clone-security
-npx tsc --noEmit
-npm run build
+bun install
+bun run test:finance-rebuild
+bun run test:clone-security
+bunx tsc --noEmit
+bun run build
 ```
 
-## Checklist antes de liberar o Remix
+## Checklist antes de liberar um clone
 
-- projeto-mãe sem usuários ou dados financeiros reais;
+- instalação de origem sem usuários ou dados financeiros reais no clone;
 - nenhum segredo versionado;
 - primeira conta direcionada ao Master;
 - marca e prompt de personalização revisados;
@@ -106,6 +110,6 @@ npm run build
 - Evolution testado e QR Code disponível;
 - cadastro, login, comando financeiro e isolamento validados;
 - versão pública conferida no desktop e no celular;
-- **Public remixing** habilitado somente depois da validação final.
+- distribuição do clone liberada somente depois da validação final e da decisão do proprietário sobre o modelo de entrega.
 
 Build, commit e status “publicado” não bastam: a URL servida e os fluxos relevantes precisam ser conferidos depois de cada deploy.

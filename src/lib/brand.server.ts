@@ -14,7 +14,7 @@ type BrandReader = {
 };
 
 /**
- * Reads the installation-wide identity on the server. Old Remixes remain usable
+ * Reads the installation-wide identity on the server. Old clones remain usable
  * while the white-label migration is pending because every failure is reduced
  * to the checked-in fallback identity.
  */

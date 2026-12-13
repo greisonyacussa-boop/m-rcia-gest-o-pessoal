@@ -10,7 +10,7 @@ const BRAND_BUCKET_OPTIONS = {
 };
 
 /**
- * Storage bucket rows are not guaranteed to be copied with a Lovable Remix.
+ * Storage bucket rows are not guaranteed to exist in a fresh clone.
  * Reconcile the private bucket immediately before the owner uploads an asset.
  */
 export const ensureBrandAssetBucket = createServerFn({ method: "POST" })

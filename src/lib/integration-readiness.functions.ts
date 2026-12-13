@@ -388,7 +388,7 @@ export const getIntegrationReadiness = createServerFn({ method: "POST" })
         nextStep: !webhookReadable
           ? "Técnico: publique as migrações e valide a URL pública novamente."
           : webhookStage === "unavailable"
-            ? "Técnico: publique o clone no Lovable e volte a esta tela pela URL pública."
+            ? "Técnico: publique o clone (deploy na Vercel) e volte a esta tela pela URL pública."
             : webhookStage === "configured"
               ? "Aluno: conecte o WhatsApp; a URL correta será enviada automaticamente à Evolution."
               : webhookStage === "connected"

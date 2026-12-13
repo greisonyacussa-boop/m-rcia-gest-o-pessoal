@@ -218,7 +218,7 @@ assert.match(whatsappServer, /Não encontrei essa conta no seu cadastro/);
 assert.match(webhook, /fin_whatsapp_identity/);
 assert.match(webhook, /imageDataUrl/);
 assert.match(masterSetup, /TurboSaaS Academy/i);
-assert.match(masterSetup, /prompt no projeto da Lovable/i);
+assert.match(masterSetup, /prompt aplicado no código do projeto/i);
 assert.match(masterSetup, /Identidade não é editada no superadmin/i);
 assert.doesNotMatch(masterSetup, /CloneBrandForm|setCloneBrandConfig|CNPJ/i);
 assert.match(offerMigration, /nome = 'Basic'/);

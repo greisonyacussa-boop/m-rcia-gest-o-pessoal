@@ -1,5 +1,8 @@
 # Manual de Remix — MárcIA
 
+> **Registro histórico (legado Lovable/Remix):** este documento descreve o modelo antigo de entrega por Remix na Lovable. A MárcIA atual roda em GitHub + Supabase + Vercel, com IA Muse Ember gratuita via OpenRouter, e não depende mais da Lovable. Não use este roteiro como instrução atual de entrega; o novo modelo de distribuição de clones depende de decisão do proprietário.
+
+
 Este é o roteiro de entrega por Remix. O aluno não precisa entender GitHub, servidor, banco, Supabase, SQL, migration ou variável de ambiente. As integrações são preenchidas dentro do próprio sistema, em Master → Integrações, sem usar o chat ou créditos de edição.
 
 > **Estado da prova em 9 de outubro de 2026:** o Remix externo “MárcIA Aluno QA Nathalia” abriu editor e LP, nasceu não publicado, mostrou 53 tabelas sem registros, zero usuários e nenhum valor de Secret herdado. A cópia e o isolamento externos deixaram de ser um bloqueio. Ainda faltam, no ensaio de liberação, o claim real de um proprietário e os testes E2E de WhatsApp e Google; este manual não os apresenta como concluídos.

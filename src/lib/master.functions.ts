@@ -573,7 +573,7 @@ export const listPlansBasic = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     await assertSuper(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // A Lovable remix can execute the owner bootstrap after the one-time offer
+    // A fresh clone can execute the owner bootstrap after the one-time offer
     // migration. Older bootstrap functions then reinserted the historical
     // Starter/Pro/Business catalog into an otherwise empty clone. Normalize the
     // offer here as a second, idempotent guard before it is ever shown or sold.
