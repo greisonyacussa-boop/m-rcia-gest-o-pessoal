@@ -23,9 +23,13 @@ describe("alertas de vencimento", () => {
         },
       ],
     });
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0].title).toBe("Conta perto do vencimento");
-    expect(alerts[0].dedupeKey).toBe("fin_recorrencia:rec-1:2026-12-15");
+    // A janela cobre atrasadas dos últimos 30 dias e as próximas: a
+    // ocorrência de 15/11 (atrasada) e a de 15/12 (perto do vencimento).
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0].title).toBe("Conta atrasada");
+    expect(alerts[0].dedupeKey).toBe("fin_recorrencia:rec-1:2026-11-15");
+    expect(alerts[1].title).toBe("Conta perto do vencimento");
+    expect(alerts[1].dedupeKey).toBe("fin_recorrencia:rec-1:2026-12-15");
   });
 
   test("conta vencida e conta de hoje têm títulos próprios", () => {
