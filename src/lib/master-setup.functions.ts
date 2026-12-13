@@ -181,10 +181,10 @@ export const getMasterSetupProgress = createServerFn({ method: "GET" })
       {
         id: "ai_credits",
         title: "Revise IA e créditos",
-        description: "Entenda créditos dos assinantes, seu custo de IA e o provedor ativo.",
+        description: "Entenda créditos dos assinantes, o limite gratuito de IA e o provedor ativo.",
         ready: true,
         optional: true,
-        detail: "Lovable AI gerenciada é o padrão recomendado",
+        detail: "Muse Ember gratuito no OpenRouter é o padrão (50 chamadas/dia)",
         to: "/master/ia-creditos",
         action: "Abrir IA e créditos",
       },

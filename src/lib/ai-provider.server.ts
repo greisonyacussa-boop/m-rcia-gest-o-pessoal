@@ -1,36 +1,53 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Seleção do provedor de IA: Lovable AI (padrão) ou BYOK OpenAI/Anthropic,
+// Seleção do provedor de IA: Muse Ember gratuito no OpenRouter (padrão)
+// ou BYOK pago OpenAI/Anthropic,
 // um único ativo por vez. A chave nunca sai do servidor.
-import type { ChatMsg } from "./lovable-ai.server";
-import { LOVABLE_AI_MODEL } from "./lovable-ai-config";
+import type { ChatMsg } from "./marcia-ai.server";
+import {
+  DEFAULT_AI_MODEL,
+  isOpenRouterFreeModel,
+  normalizeAiMode,
+  openRouterFailureMessage,
+  parseChatCompletionText,
+  type AiMode,
+} from "./ai-model-config";
 import { fetchAiProvider } from "./ai-request.server";
 
-export type AiMode = "lovable" | "openai" | "anthropic";
+export type { AiMode };
 
 export const AI_MODEL_OPTIONS: Record<AiMode, { id: string; label: string; hint: string }[]> = {
-  lovable: [
+  // Somente o modelo gratuito: nenhum modelo pago do OpenRouter é oferecido,
+  // para não gerar cobrança acidental.
+  openrouter: [
     {
-      id: LOVABLE_AI_MODEL,
-      label: "Padrão do app (Flash)",
-      hint: "Rápido e econômico (recomendado)",
+      id: DEFAULT_AI_MODEL,
+      label: "Muse Ember 1.1 (grátis)",
+      hint: "50 chamadas/dia no total, 20/min, sem cartão ou créditos",
     },
-    {
-      id: "google/gemini-2.5-flash",
-      label: "Gemini 2.5 Flash",
-      hint: "Equilíbrio custo/qualidade",
-    },
-    { id: "google/gemini-2.5-pro", label: "Gemini 2.5 Pro", hint: "Mais qualidade, mais custo" },
-    { id: "openai/gpt-5-mini", label: "GPT-5 Mini", hint: "Bom raciocínio, custo médio" },
   ],
   openai: [
-    { id: "gpt-5-mini", label: "GPT-5 Mini", hint: "Custo médio" },
-    { id: "gpt-5", label: "GPT-5", hint: "Mais qualidade, mais custo" },
+    { id: "gpt-5-mini", label: "GPT-5 Mini", hint: "Opção paga futura · custo médio" },
+    { id: "gpt-5", label: "GPT-5", hint: "Opção paga futura · mais qualidade, mais custo" },
   ],
   anthropic: [
-    { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", hint: "Rápido e econômico" },
-    { id: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", hint: "Mais qualidade, mais custo" },
+    {
+      id: "claude-haiku-4-5",
+      label: "Claude Haiku 4.5",
+      hint: "Opção paga futura · rápido e econômico",
+    },
+    {
+      id: "claude-sonnet-4-5",
+      label: "Claude Sonnet 4.5",
+      hint: "Opção paga futura · mais qualidade, mais custo",
+    },
   ],
 };
+
+export const AI_INTEGRATION_BY_MODE = {
+  openrouter: "ai_openrouter",
+  openai: "ai_openai",
+  anthropic: "ai_anthropic",
+} as const;
 
 let cache: { at: number; value: any } | null = null;
 
@@ -43,9 +60,32 @@ export async function getAiProviderConfig(fresh = false) {
       .select("mode,model,optimized,test_ok")
       .eq("id", true)
       .maybeSingle();
-    cache = { at: Date.now(), value: data ?? { mode: "lovable" } };
+    cache = {
+      at: Date.now(),
+      value: data
+        ? {
+            ...data,
+            mode: normalizeAiMode(data.mode),
+            // Legado "lovable"/"meta" e qualquer modelo fora da lista do modo
+            // voltam ao padrão gratuito; nunca herdam um modelo pago.
+            model:
+              normalizeAiMode(data.mode) === "openrouter"
+                ? isOpenRouterFreeModel(data.model)
+                  ? data.model
+                  : DEFAULT_AI_MODEL
+                : AI_MODEL_OPTIONS[normalizeAiMode(data.mode)].some(
+                      (option) => option.id === data.model,
+                    )
+                  ? data.model
+                  : AI_MODEL_OPTIONS[normalizeAiMode(data.mode)][0].id,
+          }
+        : { mode: "openrouter", model: DEFAULT_AI_MODEL, optimized: true },
+    };
   } catch {
-    cache = { at: Date.now(), value: { mode: "lovable" } };
+    cache = {
+      at: Date.now(),
+      value: { mode: "openrouter", model: DEFAULT_AI_MODEL, optimized: true },
+    };
   }
   return cache.value;
 }
@@ -54,20 +94,82 @@ export function clearAiProviderCache() {
   cache = null;
 }
 
-async function byokKey(mode: "openai" | "anthropic") {
+export async function aiProviderKey(mode: AiMode) {
   const { resolveIntegration } = await import("./integration-secrets.server");
-  return (await resolveIntegration(mode === "openai" ? "ai_openai" : "ai_anthropic")).api_key || "";
+  return (await resolveIntegration(AI_INTEGRATION_BY_MODE[mode])).api_key || "";
 }
 
-/** Retorna null quando o modo ativo é Lovable AI (ou BYOK indisponível). */
+/**
+ * Retorna a resposta BYOK apenas quando OpenAI/Anthropic estão ativos,
+ * validados e com chave; nos demais casos retorna null e a entrada única
+ * segue para o Muse Ember gratuito no OpenRouter.
+ */
 export async function maybeByokChat(messages: ChatMsg[]): Promise<string | null> {
   const cfg = await getAiProviderConfig();
-  if (!cfg || cfg.mode === "lovable" || cfg.test_ok !== true) return null;
-  const mode = cfg.mode as "openai" | "anthropic";
-  const key = await byokKey(mode);
+  const mode = normalizeAiMode(cfg?.mode);
+  if (!cfg || mode === "openrouter" || cfg.test_ok !== true) return null;
+  const key = await aiProviderKey(mode);
   if (!key) return null;
-  const model = cfg.model || AI_MODEL_OPTIONS[mode][0].id;
+  const model =
+    cfg.optimized === false && AI_MODEL_OPTIONS[mode].some((option) => option.id === cfg.model)
+      ? cfg.model
+      : AI_MODEL_OPTIONS[mode][0].id;
   return mode === "openai" ? openAiChat(key, model, messages) : anthropicChat(key, model, messages);
+}
+
+export async function openRouterChat(key: string, model: string, messages: ChatMsg[]) {
+  // Defesa em profundidade: mesmo se um chamador/configuração antiga pedir
+  // outro ID, só o modelo gratuito sai daqui.
+  const safeModel = isOpenRouterFreeModel(model) ? model : DEFAULT_AI_MODEL;
+  const res = await fetchAiProvider(
+    "OpenRouter",
+    "https://openrouter.ai/api/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+        "X-Title": "MárcIA",
+      },
+      body: JSON.stringify({
+        model: safeModel,
+        messages,
+        // Exclui provedores que coletam dados. Sem zdr=true: ele pode
+        // inviabilizar o endpoint gratuito; o proprietário também deve
+        // desativar treinamento de modelos gratuitos no OpenRouter.
+        provider: { data_collection: "deny" },
+      }),
+    },
+    { nonRetryableStatuses: new Set([429]) },
+  );
+  if (!res.ok) {
+    // Não propagar o corpo da resposta: pode conter detalhe sensível da conta.
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(openRouterFailureMessage(res.status));
+  }
+  const data: any = await res.json();
+  // O OpenRouter pode devolver erro dentro de um HTTP 200.
+  if (data?.error) {
+    const code = Number(data.error.code ?? data.error.status ?? 502);
+    throw new Error(openRouterFailureMessage(Number.isFinite(code) ? code : 502));
+  }
+  return parseChatCompletionText(data);
+}
+
+/**
+ * Valida a chave sem chamar modelo: GET /api/v1/key não consome nenhuma das
+ * 50 chamadas gratuitas do dia.
+ */
+export async function validateOpenRouterKey(key: string) {
+  const res = await fetchAiProvider("OpenRouter", "https://openrouter.ai/api/v1/key", {
+    method: "GET",
+    headers: { Authorization: `Bearer ${key}` },
+  });
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(openRouterFailureMessage(res.status));
+  }
+  await res.body?.cancel().catch(() => undefined);
 }
 
 export async function openAiChat(key: string, model: string, messages: ChatMsg[]) {
@@ -77,8 +179,7 @@ export async function openAiChat(key: string, model: string, messages: ChatMsg[]
     body: JSON.stringify({ model, messages }),
   });
   if (!res.ok) throw new Error(`OpenAI recusou a chamada (${res.status}).`);
-  const data: any = await res.json();
-  return String(data?.choices?.[0]?.message?.content || "").trim();
+  return parseChatCompletionText(await res.json());
 }
 
 function toAnthropicContent(content: ChatMsg["content"]) {

@@ -23,8 +23,8 @@ export const polishServiceDescription = createServerFn({ method: "POST" })
       await import("./company-admin-access.server")
     ).requireCompanyAdminAccess(context.supabase, context.userId, data.companyId);
 
-    const { lovableAiChat } = await import("./lovable-ai.server");
-    const organized = await lovableAiChat([
+    const { marciaAiChat } = await import("./marcia-ai.server");
+    const organized = await marciaAiChat([
       {
         role: "system",
         content: `Você organiza descrições de serviços para uma secretária de agendamentos por WhatsApp.

@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { loadCloneBrandServer } from "@/lib/brand.server";
-import { LOVABLE_AI_MODEL, LOVABLE_AI_PROVIDER } from "./lovable-ai-config";
+import { DEFAULT_AI_MODEL, DEFAULT_AI_PROVIDER } from "./ai-model-config";
 
 export type GeneratedAgentConfig = {
   nome_agente: string;
@@ -157,14 +157,14 @@ function extractCompanyName(data: BriefInput): string {
   return match?.[1]?.trim() || "";
 }
 
-async function requestLovableJson(
+async function requestAiJson(
   messages: ChatMessage[],
   isUsable: (value: unknown) => boolean,
 ): Promise<any | null> {
   try {
-    const { lovableAiChat } = await import("./lovable-ai.server");
-    const raw = await lovableAiChat(messages, {
-      model: LOVABLE_AI_MODEL,
+    const { marciaAiChat } = await import("./marcia-ai.server");
+    const raw = await marciaAiChat(messages, {
+      model: DEFAULT_AI_MODEL,
     });
     const parsed = extractJson(raw);
     if (!isUsable(parsed)) throw new Error("A IA retornou uma estrutura incompleta.");
@@ -640,7 +640,7 @@ ${respostasTxt ? `RESPOSTAS JÁ DADAS PELO DONO:\n${respostasTxt}` : ""}
 
 Analise e devolva o JSON.`;
 
-    const parsed = await requestLovableJson(
+    const parsed = await requestAiJson(
       [
         { role: "system", content: system },
         { role: "user", content: user },
@@ -758,7 +758,7 @@ ${respostasTxt ? `RESPOSTAS ESPECÍFICAS DO DONO:\n${respostasTxt}` : ""}
 
 Gere o JSON de ${assistantName}.`;
 
-    const parsed = await requestLovableJson(
+    const parsed = await requestAiJson(
       [
         { role: "system", content: system },
         { role: "user", content: user },
@@ -830,8 +830,8 @@ export const saveGeneratedAgentConfig = createServerFn({ method: "POST" })
         company_id: data.companyId,
         user_id: current?.user_id || context.userId,
         ...data.config,
-        ai_provider: LOVABLE_AI_PROVIDER,
-        ai_model: LOVABLE_AI_MODEL,
+        ai_provider: DEFAULT_AI_PROVIDER,
+        ai_model: DEFAULT_AI_MODEL,
         perguntar_uma_por_vez: true,
         responder_em_partes: true,
         tamanho_resposta: "curtas",

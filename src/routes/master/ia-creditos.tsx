@@ -18,11 +18,11 @@ export const Route = createFileRoute("/master/ia-creditos")({
 });
 
 type Overview = Awaited<ReturnType<typeof getAiOverview>>;
-type Mode = "lovable" | "openai" | "anthropic";
+type Mode = "openrouter" | "openai" | "anthropic";
 const MODE_LABEL: Record<Mode, string> = {
-  lovable: "Lovable AI (gerenciada)",
-  openai: "OpenAI (chave própria)",
-  anthropic: "Anthropic (chave própria)",
+  openrouter: "Muse Ember grátis (OpenRouter)",
+  openai: "OpenAI (chave própria · pago)",
+  anthropic: "Anthropic (chave própria · pago)",
 };
 
 function AiCreditsPage() {
@@ -52,7 +52,7 @@ function AiCreditsPage() {
         <h1 className="text-2xl font-bold">IA e créditos</h1>
         <p className="text-sm text-muted-foreground">
           Duas contas diferentes: os <strong>créditos</strong> que você vende ao assinante e o{" "}
-          <strong>custo real de IA</strong> que você paga.
+          <strong>custo real de IA</strong> — zero no padrão gratuito.
         </p>
       </div>
 
@@ -108,14 +108,16 @@ function AiCreditsPage() {
       <Card className="p-4 space-y-2">
         <SectionTitle icon={Wallet} title="2. Seu custo real de IA" />
         <p className="text-sm text-muted-foreground">
-          Com a Lovable AI gerenciada, o uso de IA é cobrado no seu workspace da Lovable. Este
-          painel não consegue ler esse saldo — confira em <strong>Cloud → Usage</strong> no editor
-          da Lovable. Aqui mostramos só o que o app conta de verdade: {m.aiActions} chamadas de IA
-          cobradas em créditos nos últimos {m.days} dias.
+          O padrão é o <strong>Muse Ember 1.1 gratuito no OpenRouter</strong>: 50 chamadas por dia
+          no total e 20 por minuto, sem cartão e sem comprar créditos. Ao atingir o limite, a IA
+          pausa até alguns minutos ou o próximo dia (UTC), o crédito do assinante é devolvido em
+          caso de falha e nenhum modelo pago é acionado automaticamente. Este painel mostra{" "}
+          {m.aiActions} chamadas de IA cobradas em créditos dos assinantes nos últimos {m.days}{" "}
+          dias.
         </p>
         <p className="text-xs text-muted-foreground">
-          Dica de custo: o modo otimizado usa o modelo Flash, mais barato, em todas as rotinas.
-          Desligue só se precisar de mais qualidade em textos longos.
+          O catálogo gratuito do OpenRouter pode mudar ou acabar. OpenAI e Anthropic ficam apenas
+          como opções pagas futuras, se você decidir ativá-las com chave própria.
         </p>
       </Card>
 
@@ -154,8 +156,8 @@ function ProviderCard({ data, onChanged }: { data: Overview; onChanged: () => vo
         <Badge>Ativo: {MODE_LABEL[data.config.mode]}</Badge>
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
-        {(["lovable", "openai", "anthropic"] as Mode[]).map((item) => {
-          const byok = item === "lovable" ? null : data.byok[item];
+        {(["openrouter", "openai", "anthropic"] as Mode[]).map((item) => {
+          const byok = data.byok[item];
           return (
             <button
               key={item}
@@ -168,11 +170,11 @@ function ProviderCard({ data, onChanged }: { data: Overview; onChanged: () => vo
             >
               <p className="font-semibold">{MODE_LABEL[item]}</p>
               <p className="text-xs text-muted-foreground">
-                {item === "lovable"
-                  ? "Pronto automaticamente em cada clone. Sem chave para configurar."
-                  : byok?.configured
-                    ? `Chave salva (…${byok.last4}) · ${byok.testOk ? "validada" : "validação automática pendente"}`
-                    : "Opção futura: nenhuma chave salva"}
+                {byok?.configured
+                  ? `Chave salva (…${byok.last4}) · ${byok.testOk ? "validada" : "validação automática pendente"}`
+                  : item === "openrouter"
+                    ? "Padrão gratuito: cole a chave da sua conta OpenRouter. Sem cartão ou créditos."
+                    : "Opção paga futura: nenhuma chave salva"}
               </p>
             </button>
           );
@@ -209,18 +211,18 @@ function ProviderCard({ data, onChanged }: { data: Overview; onChanged: () => vo
           {busy === "save" && <Loader2 className="size-4 animate-spin" />} Ativar {MODE_LABEL[mode]}
         </Button>
         <span className="text-xs text-muted-foreground">
-          {mode === "lovable"
-            ? "Nenhum teste ou chave é necessário."
+          {mode === "openrouter"
+            ? "A chave é validada sem consumir uma das 50 chamadas gratuitas do dia."
             : "A disponibilidade é validada automaticamente ao salvar e ativar."}
         </span>
       </div>
 
-      {mode !== "lovable" && <ByokForm provider={mode} data={data} onChanged={onChanged} />}
+      <ByokForm provider={mode} data={data} onChanged={onChanged} />
 
       <p className="flex gap-2 text-xs text-muted-foreground">
         <ShieldCheck className="size-4 shrink-0" /> Chaves próprias ficam criptografadas no servidor
-        e nunca são exibidas de novo — só os 4 últimos caracteres. OpenAI ou Anthropic são validadas
-        automaticamente; o proprietário não precisa executar um teste separado.
+        e nunca são exibidas de novo — só os 4 últimos caracteres. A validação é automática; o
+        proprietário não precisa executar um teste separado.
       </p>
     </Card>
   );
@@ -231,7 +233,7 @@ function ByokForm({
   data,
   onChanged,
 }: {
-  provider: "openai" | "anthropic";
+  provider: Mode;
   data: Overview;
   onChanged: () => void;
 }) {
@@ -243,7 +245,12 @@ function ByokForm({
   return (
     <div className="rounded-xl border p-3 space-y-2">
       <p className="flex items-center gap-2 text-sm font-semibold">
-        <KeyRound className="size-4" /> Chave {provider === "openai" ? "OpenAI" : "Anthropic"}
+        <KeyRound className="size-4" /> Chave{" "}
+        {provider === "openrouter"
+          ? "OpenRouter (grátis)"
+          : provider === "openai"
+            ? "OpenAI"
+            : "Anthropic"}
         {item.configured && <Badge variant="secondary">…{item.last4}</Badge>}
       </p>
       <div className="flex flex-wrap gap-2">
@@ -252,7 +259,11 @@ function ByokForm({
           autoComplete="off"
           className="h-8 max-w-sm"
           placeholder={
-            item.configured ? "Substituir chave salva" : "Cole a chave quando decidir usar"
+            item.configured
+              ? "Substituir chave salva"
+              : provider === "openrouter"
+                ? "Cole a chave gratuita do OpenRouter"
+                : "Cole a chave quando decidir usar"
           }
           value={key}
           onChange={(e) => setKey(e.target.value)}
@@ -296,6 +307,13 @@ function ByokForm({
           </Button>
         )}
       </div>
+      {provider === "openrouter" && (
+        <p className="text-xs text-muted-foreground">
+          Na sua conta OpenRouter, crie uma chave gratuita (sem cartão e sem comprar créditos) e
+          cole aqui. Nas configurações de privacidade do OpenRouter, desative o uso/treinamento com
+          modelos gratuitos. A validação desta chave não consome uma das 50 chamadas do dia.
+        </p>
+      )}
     </div>
   );
 }

@@ -9,7 +9,7 @@ import {
   summarizeFinanceCash,
 } from "./finance-balance";
 import { normalizeBrazilianPhoneToE164 } from "./phone";
-import { LOVABLE_AI_MODEL } from "./lovable-ai-config";
+import { DEFAULT_AI_MODEL } from "./ai-model-config";
 import { DEFAULT_OPERATION_TIMEZONE, localDateTimeToUtc, zonedParts } from "./timezone";
 
 export type MarciaCommandIntent =
@@ -637,8 +637,8 @@ Responda SOMENTE JSON válido e use null quando não souber:
   "queryPeriod": null
 }`;
 
-  const { lovableAiChat } = await import("./lovable-ai.server");
-  const raw = await lovableAiChat(
+  const { marciaAiChat } = await import("./marcia-ai.server");
+  const raw = await marciaAiChat(
     [
       { role: "system", content: system },
       {
@@ -646,7 +646,7 @@ Responda SOMENTE JSON válido e use null quando não souber:
         content: `CONTEXTO REAL:\n${JSON.stringify(compactContext)}\n\nRASCUNHO ANTERIOR:\n${JSON.stringify(params.previous)}\n\nNOVA MENSAGEM:\n${params.message}`,
       },
     ],
-    { model: LOVABLE_AI_MODEL },
+    { model: DEFAULT_AI_MODEL },
   );
   const normalized = normalizeDraft(extractJson(raw));
   const spokenSchedule = parseSpokenSchedule(params.message, params.previous);

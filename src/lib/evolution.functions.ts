@@ -578,8 +578,8 @@ export const testAiReply = createServerFn({ method: "POST" })
     const companyId = access.companyId;
     const { assertCompanyOperational } = await import("./plan-limits.server");
     await assertCompanyOperational(companyId, { superAdminBypass: access.isSuperAdmin });
-    const { lovableAiChat } = await import("./lovable-ai.server");
-    const { LOVABLE_AI_MODEL } = await import("./lovable-ai-config");
+    const { marciaAiChat } = await import("./marcia-ai.server");
+    const { DEFAULT_AI_MODEL } = await import("./ai-model-config");
     const { buildSystemPrompt, parseAiOutput } = await import("./ai-prompt");
     const [{ loadCloneBrandServer }, { applyAssistantBrand }] = await Promise.all([
       import("./brand.server"),
@@ -610,13 +610,13 @@ export const testAiReply = createServerFn({ method: "POST" })
       produtos,
     });
 
-    const raw = await lovableAiChat(
+    const raw = await marciaAiChat(
       [
         { role: "system", content: system },
         { role: "user", content: data.message },
       ],
       {
-        model: LOVABLE_AI_MODEL,
+        model: DEFAULT_AI_MODEL,
       },
     );
     const { parts, stage } = parseAiOutput(raw, []);

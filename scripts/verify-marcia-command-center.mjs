@@ -6,7 +6,8 @@ const functions = read("src/lib/finance-command.functions.ts");
 const chat = read("src/components/finance/marcia-chat.tsx");
 const chatHook = read("src/hooks/use-marcia-finance-chat.ts");
 const aiRequest = read("src/lib/ai-request.server.ts");
-const lovableAi = read("src/lib/lovable-ai.server.ts");
+const marciaAi = read("src/lib/marcia-ai.server.ts");
+const aiModelConfig = read("src/lib/ai-model-config.ts");
 const providerAi = read("src/lib/ai-provider.server.ts");
 const aiConfig = read("src/lib/ai-config.functions.ts");
 const aiCreditsPage = read("src/routes/master/ia-creditos.tsx");
@@ -56,7 +57,14 @@ assert.match(
   /seu crédito será devolvido/,
   "a timed-out subscriber must receive a clear recovery message",
 );
-assert.match(lovableAi, /fetchAiProvider\("Lovable AI"/, "Lovable AI must use the timeout guard");
+assert.match(providerAi, /fetchAiProvider\("OpenRouter"/, "OpenRouter must use the timeout guard");
+assert.match(providerAi, /data_collection: "deny"/, "OpenRouter must deny data collection routing");
+assert.match(
+  aiModelConfig,
+  /meta\/muse-ember-1\.1:free/,
+  "default AI model must be the free Muse Ember",
+);
+assert.match(marciaAi, /openRouterChat/, "single AI entry point must use OpenRouter by default");
 assert.match(providerAi, /fetchAiProvider\("OpenAI"/, "OpenAI must use the timeout guard");
 assert.match(providerAi, /fetchAiProvider\("Anthropic"/, "Anthropic must use the timeout guard");
 assert.match(
@@ -71,8 +79,13 @@ assert.doesNotMatch(
 );
 assert.match(
   aiCreditsPage,
-  /Nenhum teste ou chave é necessário/,
-  "the managed Lovable provider must be explained as automatic",
+  /50 chamadas por\s+dia no total/,
+  "the free OpenRouter daily limit must be explained in Master",
+);
+assert.match(
+  aiCreditsPage,
+  /sem consumir uma das 50 chamadas gratuitas/,
+  "OpenRouter key validation must not consume a free model call",
 );
 assert.match(chat, /application\/pdf/, "the chat must accept PDF receipts");
 assert.match(

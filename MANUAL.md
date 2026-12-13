@@ -65,9 +65,9 @@ Depois do provisionamento, conecte a conta Google que receberá os agendamentos 
 
 ## 5. Preparar a IA
 
-Na tela da assistente, descreva o negócio em linguagem simples. O sistema usa Lovable AI. Cada Remix recebe automaticamente uma chave gerenciada pela Lovable: não peça nem cadastre `LOVABLE_API_KEY` para o aluno. Antes do teste, confira apenas os créditos e limites de IA disponíveis no plano do clone.
+Na tela da assistente, descreva o negócio em linguagem simples. O sistema usa o Muse Ember 1.1 gratuito via OpenRouter. O proprietário cria uma chave gratuita na própria conta OpenRouter (sem cartão e sem comprar créditos) e cola em Master → IA e créditos. O limite gratuito é de 50 chamadas por dia no total e 20 por minuto; ao atingir, a IA pausa sem fallback pago automático.
 
-O aluno não informa chave OpenAI, Claude ou Gemini. A Lovable gerencia a inteligência padrão do projeto. A MárcIA nunca deve inventar preço, política ou horário ausente.
+OpenAI e Anthropic são apenas opções pagas futuras com chave própria. Nas configurações de privacidade do OpenRouter, desative o uso/treinamento com modelos gratuitos. A MárcIA nunca deve inventar preço, política ou horário ausente.
 
 ## 6. Preparar cobrança automática (opcional)
 
@@ -129,7 +129,7 @@ Com a versão de teste publicada:
 - [ ] Google Agenda preenchido em Master → Integrações e URL de retorno autorizada no Google;
 - [ ] Google Agenda conectado e testado;
 - [ ] se houver venda de planos, token do provedor, URLs de checkout e webhook testados;
-- [ ] Lovable AI disponível e testada sem BYOK do aluno;
+- [ ] chave gratuita do OpenRouter salva e validada no Master; Muse Ember respondeu no teste;
 - [ ] cliente e agendamento aparecem no clone correto;
 - [ ] conflito de horário é bloqueado;
 - [ ] OS criada e concluída;
@@ -143,7 +143,7 @@ O projeto-mãe precisa permanecer Lovable-native e sem dados reais. A prova exte
 
 Git Sync serve para manutenção técnica sem créditos de edição. Ele não faz parte da jornada do aluno, não publica sozinho e não aplica mudanças de banco ou funções automaticamente. Essas etapas devem ser verificadas na Lovable do projeto-mãe antes da liberação.
 
-Editar via Git Sync não elimina custos de operação. Cloud/runtime, Lovable AI e serviços externos de WhatsApp/Meta/Evolution seguem limites e cobranças próprios.
+Editar via Git Sync não elimina custos de operação. Cloud/runtime e serviços externos de WhatsApp/Meta/Evolution seguem limites e cobranças próprios; a IA padrão usa o limite gratuito do OpenRouter e pausa ao atingi-lo.
 
 ## Uso responsável do WhatsApp
 
