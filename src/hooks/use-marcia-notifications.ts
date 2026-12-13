@@ -33,6 +33,14 @@ function messageFrom(error: unknown) {
 
 export function useMarciaNotifications({ companyId, userId }: UseMarciaNotificationsOptions) {
   const supported = useMemo(canUsePush, []);
+  // A chave pública é embutida no build (VITE_*). Sem ela neste deploy, o
+  // navegador não consegue assinar o push: é configuração da Vercel +
+  // novo deploy, não algo que o usuário resolva no aparelho.
+  const vapidPublicKey = useMemo(
+    () => String(import.meta.env.VITE_VAPID_PUBLIC_KEY || "").trim(),
+    [],
+  );
+  const configured = Boolean(vapidPublicKey);
   const [permission, setPermission] = useState<NotificationPermission>(() =>
     typeof Notification === "undefined" ? "default" : Notification.permission,
   );
@@ -105,9 +113,9 @@ export function useMarciaNotifications({ companyId, userId }: UseMarciaNotificat
       return { ok: false as const, error: nextError };
     }
 
-    const vapidPublicKey = String(import.meta.env.VITE_VAPID_PUBLIC_KEY || "").trim();
-    if (!vapidPublicKey) {
-      const nextError = "A chave pública de notificações ainda não foi configurada neste clone.";
+    if (!configured) {
+      const nextError =
+        "As notificações ainda não foram habilitadas neste aplicativo: falta configurar a chave pública (VITE_VAPID_PUBLIC_KEY) na Vercel e fazer um novo deploy. Os avisos continuam aparecendo aqui na central.";
       setError(nextError);
       setState("error");
       return { ok: false as const, error: nextError };
@@ -179,10 +187,11 @@ export function useMarciaNotifications({ companyId, userId }: UseMarciaNotificat
       setState("error");
       return { ok: false as const, error: nextMessage };
     }
-  }, [companyId, isSubscribed, supported, userId]);
+  }, [companyId, configured, isSubscribed, supported, userId, vapidPublicKey]);
 
   return {
     activate,
+    configured,
     error,
     isActivating: state === "activating",
     isSubscribed,
