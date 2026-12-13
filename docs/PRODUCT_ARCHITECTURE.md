@@ -1,5 +1,8 @@
 # Arquitetura de produto — MárcIA
 
+> **Registro histórico (legado Lovable/Remix):** este documento descreve o modelo antigo de entrega por Remix na Lovable. A MárcIA atual roda em GitHub + Supabase + Vercel, com IA Muse Ember gratuita via OpenRouter, e não depende mais da Lovable. Não use este roteiro como instrução atual de entrega; o novo modelo de distribuição de clones depende de decisão do proprietário.
+
+
 ## Princípio
 
 A MárcIA é uma secretária operacional, não um CRM genérico. Cada tela responde a uma pergunta simples:

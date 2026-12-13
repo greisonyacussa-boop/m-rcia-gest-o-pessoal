@@ -15,7 +15,7 @@ assert.match(guide, /O clone é a base/);
 assert.match(guide, /https:\/\/turbosaas\.pro\/AlunoLogin/);
 assert.match(guide, /Converse com o agente/);
 assert.match(guide, /Copie o prompt pronto/);
-assert.match(guide, /https:\/\/lovable\.dev\/projects/);
+assert.match(guide, /https:\/\/github\.com/);
 assert.match(guide, /Identidade não é editada no superadmin/);
 assert.match(guide, /\/master\/whatsapp-qr/);
 assert.match(guide, /\/master\/planos/);

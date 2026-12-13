@@ -1,6 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-import { brokeredPreviewStorage } from "@/integrations/supabase/previewAuthStorage";
 import type { supabase as subscriberClient } from "@/integrations/supabase/client";
 
 /**
@@ -46,7 +45,6 @@ function createSuperadminClient(): Client {
     global: { fetch: fetchWithKey },
     auth: {
       storageKey: SUPERADMIN_AUTH_STORAGE_KEY,
-      storage: brokeredPreviewStorage(),
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: (current) => current.pathname.startsWith("/superadmin"),

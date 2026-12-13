@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useRouter } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { Loader2, MessageSquareText } from "lucide-react";
-import { reportLovableError } from "@/lib/lovable-error-reporting";
+import { reportError } from "@/lib/error-reporting";
 import { supportConfigured, supportWhatsappUrl, supportWhatsappDisplay } from "@/config/brand";
 
 export function RoutePendingComponent() {
@@ -25,7 +25,7 @@ export function RouteErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
   useEffect(() => {
-    reportLovableError(error, { boundary: "tanstack_default_error_component" });
+    reportError(error, { boundary: "tanstack_default_error_component" });
   }, [error]);
 
   return (

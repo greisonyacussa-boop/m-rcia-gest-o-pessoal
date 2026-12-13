@@ -134,7 +134,7 @@ function SecurityPage() {
               <h2 className="font-display text-lg font-black">Identidade é feita por prompt</h2>
               <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
                 Nome, cores, logo, copy, personagem e dados legais da landing page não são editados
-                no superadmin. Gere a marca com o agente da Academy e aplique no projeto da Lovable.
+                no superadmin. Gere a marca com o agente da Academy e aplique no código do projeto (GitHub).
               </p>
             </div>
           </div>
@@ -217,7 +217,7 @@ function SecurityPage() {
             <div>
               <h2 className="font-semibold">Liberação por pagamento</h2>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Os tokens ficam nos Secrets da Lovable. Aqui você copia a URL e confere se a
+                Os tokens ficam nas variáveis de ambiente do servidor. Aqui você copia a URL e confere se a
                 integração está pronta.
               </p>
             </div>

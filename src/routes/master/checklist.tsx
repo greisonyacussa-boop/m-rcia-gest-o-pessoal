@@ -136,8 +136,8 @@ function MasterChecklistPage() {
               </p>
               <h3 className="mt-1 font-display text-lg font-black">Marca e landing page</h3>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                Nome, logo, cores, copy e dados legais são personalizados na Lovable com o prompt
-                preparado pelo agente da Academy — não neste painel.
+                Nome, logo, cores, copy e dados legais são personalizados no código do projeto
+                (GitHub) com o prompt preparado pelo agente da Academy — não neste painel.
               </p>
               <Button asChild variant="outline" className="mt-4">
                 <Link to="/master/implantacao">

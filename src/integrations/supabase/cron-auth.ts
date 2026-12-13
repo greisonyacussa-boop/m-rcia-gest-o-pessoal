@@ -2,8 +2,11 @@
 export async function authenticateCronRequest(
   request: Request,
 ): Promise<Response | null> {
-  const currentSecret = process.env['LOVABLE_CRON_SECRET']
-  const previousSecret = process.env['LOVABLE_CRON_SECRET_PREVIOUS']
+  // CRON_SECRET é o nome atual; LOVABLE_CRON_SECRET* é legado aceito como
+  // fallback para não quebrar agendamentos já configurados em produção.
+  const currentSecret = process.env['CRON_SECRET'] ?? process.env['LOVABLE_CRON_SECRET']
+  const previousSecret =
+    process.env['CRON_SECRET_PREVIOUS'] ?? process.env['LOVABLE_CRON_SECRET_PREVIOUS']
 
   if (!currentSecret) {
     return new Response('Server configuration error', { status: 500 })

@@ -3,7 +3,7 @@
 - [x] **Saldo entre meses:** “Quero que saldo disponível que sobra de meses anterior fique no mês seguinte.” Mostrar e acumular o saldo realizado de competências anteriores no disponível do período selecionado; manter entradas e saídas do período separadas, pendentes/atrasadas apenas na previsão, ignorar cancelados e não criar lançamentos artificiais.
 - [x] **Novas categorias:** “Que me dê opções de cadastra novas categorias.” Permitir que owner/admin cadastre categorias de entrada ou saída com nome e cor; validar no servidor, manter o isolamento por empresa e usar categoria recém-criada imediatamente no lançamento. Oferecer no demo uma lista fictícia local, sem escrita no banco.
 
-Preservar recursos financeiros já existentes no repositório Lovable, inclusive edição, cancelamento, categorias ativas e vínculos com cartões; não publicar pelo Lovable.
+Preservar recursos financeiros já existentes no repositório, inclusive edição, cancelamento, categorias ativas e vínculos com cartões; publicação é pela Vercel a partir do GitHub.
 
 Verificações finais: 50 testes direcionados passaram; `tsc --noEmit` passou; build de produção passou; Prettier passou; ESLint sem erros (1 aviso de Fast Refresh já existente na visão financeira). As migrations de quitação/lote precisam ser aplicadas no Supabase/Lovable; este clone não contém as migrations-base e o trigger de saldo, então RPC e baixa real não foram validadas no banco. Não houve escrita no banco. Compras antigas sem marcador e lançamentos antigos registrados como Pix não são reclassificados automaticamente; a tela informa quais registros precisam ser revisados para evitar duplicar débitos.
 

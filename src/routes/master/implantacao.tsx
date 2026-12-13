@@ -20,7 +20,7 @@ import { brandedRouteHead } from "@/config/brand";
 export const Route = createFileRoute("/master/implantacao")({
   head: brandedRouteHead(
     "Personalizar o clone",
-    "Orientação direta para criar sua marca na Academy e aplicar no projeto da Lovable.",
+    "Orientação direta para criar sua marca na Academy e aplicar no código do projeto.",
   ),
   component: CloneSetupGuide,
 });
@@ -65,7 +65,7 @@ function CloneSetupGuide() {
           </h1>
           <p className="mt-5 max-w-2xl text-sm leading-6 text-white/64 sm:text-base">
             Nome, cores, logo, personagem, copy e dados legais da landing page são alterados por
-            prompt no projeto da Lovable — nunca neste painel.
+            prompt aplicado no código do projeto (GitHub) — nunca neste painel.
           </p>
         </div>
       </section>
@@ -100,12 +100,12 @@ function CloneSetupGuide() {
           <GuideStep
             number="3"
             icon={<ShieldCheck className="size-5" />}
-            title="Cole na Lovable"
-            description="Abra o projeto clonado, envie o prompt, revise a prévia e publique sua marca."
+            title="Aplique no projeto"
+            description="Abra o repositório do clone no GitHub, aplique o prompt com seu agente, revise e faça deploy na Vercel."
           >
             <Button asChild variant="outline" className="mt-5 w-full">
-              <a href="https://lovable.dev/projects" target="_blank" rel="noreferrer">
-                Abrir meus projetos <ExternalLink className="size-4" />
+              <a href="https://github.com" target="_blank" rel="noreferrer">
+                Abrir o GitHub <ExternalLink className="size-4" />
               </a>
             </Button>
           </GuideStep>

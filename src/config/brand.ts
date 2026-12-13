@@ -223,7 +223,7 @@ export const supportWhatsappDisplay = supportConfigured
   : "";
 
 // Dados públicos e opcionais do responsável comercial desta instalação.
-// Mantemos vazio por padrão para nenhum Remix publicar CNPJ, e-mail ou endereço inventado.
+// Mantemos vazio por padrão para nenhum clone publicar CNPJ, e-mail ou endereço inventado.
 const publicLegalValue = (value: unknown, max: number) =>
   String(value || "")
     .trim()
