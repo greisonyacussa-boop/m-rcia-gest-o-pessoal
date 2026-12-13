@@ -23,6 +23,7 @@ export async function fetchAiProvider(
   providerLabel: string,
   url: string,
   init: RequestInit,
+  options: { nonRetryableStatuses?: ReadonlySet<number> } = {},
 ): Promise<Response> {
   const deadline = Date.now() + AI_REQUEST_TIMEOUT_MS;
   let lastError: unknown = null;
@@ -38,6 +39,7 @@ export async function fetchAiProvider(
       if (
         attempt < AI_REQUEST_MAX_ATTEMPTS &&
         RETRYABLE_STATUS.has(response.status) &&
+        !options.nonRetryableStatuses?.has(response.status) &&
         deadline - Date.now() > AI_REQUEST_RETRY_DELAY_MS
       ) {
         await response.body?.cancel().catch(() => undefined);

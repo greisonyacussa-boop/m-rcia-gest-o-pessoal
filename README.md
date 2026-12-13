@@ -68,7 +68,7 @@ Contas futuras e recorrências entram no calendário financeiro. O sistema avisa
 - React 19 + TypeScript;
 - Tailwind CSS + Radix/shadcn;
 - Lovable Cloud para banco, autenticação, storage e funções;
-- Lovable AI para entendimento e organização financeira;
+- Muse Ember 1.1 gratuito via OpenRouter para entendimento e organização financeira (50 chamadas/dia no total sem comprar créditos; chave gratuita salva no Master);
 - Evolution API para WhatsApp;
 - Stripe para assinaturas;
 - service worker e Web App Manifest.

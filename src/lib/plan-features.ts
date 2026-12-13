@@ -5,7 +5,7 @@
 export type PlanSlug = "starter" | "pro" | "business";
 
 export type PlanFeatures = {
-  lovableAI: boolean;
+  aiAssistant: boolean;
   googleCalendar: boolean;
   automacoes: boolean;
   apiWebhooks: boolean;
@@ -16,7 +16,7 @@ export type PlanFeatures = {
 
 export const PLAN_FEATURES: Record<PlanSlug, PlanFeatures> = {
   starter: {
-    lovableAI: true,
+    aiAssistant: true,
     googleCalendar: false,
     automacoes: false,
     apiWebhooks: false,
@@ -25,7 +25,7 @@ export const PLAN_FEATURES: Record<PlanSlug, PlanFeatures> = {
     financeiro: true,
   },
   pro: {
-    lovableAI: true,
+    aiAssistant: true,
     googleCalendar: true,
     automacoes: true,
     apiWebhooks: false,
@@ -34,7 +34,7 @@ export const PLAN_FEATURES: Record<PlanSlug, PlanFeatures> = {
     financeiro: true,
   },
   business: {
-    lovableAI: true,
+    aiAssistant: true,
     googleCalendar: true,
     automacoes: true,
     apiWebhooks: true,

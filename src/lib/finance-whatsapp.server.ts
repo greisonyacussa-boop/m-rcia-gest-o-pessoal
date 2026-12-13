@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { LOVABLE_AI_MODEL } from "./lovable-ai-config";
+import { DEFAULT_AI_MODEL } from "./ai-model-config";
 import {
   financeBalanceEntryFromRow,
   financeCardTransactionMetadata,
@@ -341,7 +341,7 @@ REGRAS:
 
 INTENTS: record_expense, record_income, create_bill, create_budget, create_goal, create_recurring, query_summary, unknown.
 FORMATO: {"intent":"...","type":null,"summary":null,"amountCents":null,"categoryId":null,"categoryName":null,"accountId":null,"accountName":null,"paymentMethod":null,"paymentStatus":null,"date":null,"frequency":null,"targetCents":null,"deadline":null,"queryPeriod":null}`;
-  const { lovableAiChat } = await import("./lovable-ai.server");
+  const { marciaAiChat } = await import("./marcia-ai.server");
   const prompt = `CONTEXTO REAL:\n${JSON.stringify(context)}\n\nRASCUNHO ANTERIOR:\n${JSON.stringify(previous)}\n\nNOVA MENSAGEM:\n${message}`;
   const content = imageDataUrl
     ? [
@@ -349,12 +349,12 @@ FORMATO: {"intent":"...","type":null,"summary":null,"amountCents":null,"category
         { type: "image_url" as const, image_url: { url: imageDataUrl, detail: "high" as const } },
       ]
     : prompt;
-  const raw = await lovableAiChat(
+  const raw = await marciaAiChat(
     [
       { role: "system", content: system },
       { role: "user", content },
     ],
-    { model: LOVABLE_AI_MODEL },
+    { model: DEFAULT_AI_MODEL },
   );
   return normalize(json(raw));
 }

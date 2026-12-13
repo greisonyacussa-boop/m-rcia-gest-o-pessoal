@@ -87,7 +87,7 @@ export const getIntegrationReadiness = createServerFn({ method: "POST" })
     // O state OAuth é um nonce aleatório de uso único, persistido somente
     // como hash no banco. Não existe um terceiro Secret de OAuth para configurar.
     const googleConfigured = (await describeIntegration("google")).configured;
-    const aiConfigured = envPresent("LOVABLE_API_KEY");
+    const aiConfigured = (await describeIntegration("ai_openrouter")).configured;
     // VITE_* is embedded in the browser build and may not exist in the
     // request-time environment. The client sends only this boolean; the key
     // itself never crosses this diagnostic endpoint.
@@ -340,7 +340,7 @@ export const getIntegrationReadiness = createServerFn({ method: "POST" })
       },
       {
         key: "ai",
-        label: "IA automática do projeto",
+        label: "IA Muse Ember gratuita",
         stage: aiStage,
         owner: aiStage === "tested" ? "sistema" : "aluno",
         summary: !aiReadable
@@ -352,12 +352,12 @@ export const getIntegrationReadiness = createServerFn({ method: "POST" })
                 ? "A personalidade foi salva. Existem mensagens, mas ainda não há entrada e resposta correlacionadas no mesmo contato."
                 : "A personalidade foi salva; falta testar uma conversa do começo ao fim."
               : aiStage === "configured"
-                ? "A IA gerenciada pela Lovable está disponível; falta ensinar sobre o negócio."
-                : "A IA automática ainda não foi detectada nesta execução do projeto.",
+                ? "A chave gratuita do OpenRouter está configurada; falta ensinar sobre o negócio."
+                : "A chave gratuita do OpenRouter ainda não foi configurada.",
         nextStep: !aiReadable
           ? "Aluno: conclua o primeiro acesso e o onboarding; depois confira novamente."
           : aiStage === "unavailable"
-            ? "Aluno: não crie nem cole uma chave. Confirme que o projeto nasceu por Remix e que possui créditos de IA disponíveis."
+            ? "Proprietário: crie uma chave gratuita na conta OpenRouter (sem cartão) e cole em Master → IA e créditos."
             : aiStage === "configured"
               ? "Aluno: abra IA da secretária, preencha o negócio e salve a personalidade."
               : aiStage === "connected"
