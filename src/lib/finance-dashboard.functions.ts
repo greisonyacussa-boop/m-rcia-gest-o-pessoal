@@ -13,6 +13,7 @@ import {
   type FinanceCardSettlement,
 } from "./finance-balance";
 import { buildCategorySpending } from "./finance-category-spending";
+import { nextRecurrenceDate } from "./finance-recurrence";
 
 export type FinanceDashboardSnapshot = {
   month: string;
@@ -665,13 +666,10 @@ export const listFinanceTransactions = createServerFn({ method: "POST" })
     },
   );
 
-function nextOccurrence(date: string, frequency: string): string {
-  const d = new Date(`${date}T12:00:00`);
-  if (frequency === "semanal") d.setDate(d.getDate() + 7);
-  else if (frequency === "quinzenal") d.setDate(d.getDate() + 14);
-  else if (frequency === "anual") d.setFullYear(d.getFullYear() + 1);
-  else d.setMonth(d.getMonth() + 1);
-  return toIsoDate(d);
+function nextOccurrence(date: string, frequency: string, anchorDay?: number): string {
+  // Mesmo clamp de fim de mês dos alertas: dia 31 cai no último dia dos
+  // meses curtos e volta ao dia 31 (o setMonth puro pulava fevereiro).
+  return nextRecurrenceDate(date, frequency, anchorDay);
 }
 
 export const getFinancePlanner = createServerFn({ method: "POST" })
@@ -744,6 +742,7 @@ export const getFinancePlanner = createServerFn({ method: "POST" })
     }
     for (const row of recurrences.data || []) {
       let date = row.proxima_data as string;
+      const anchorDay = Number(String(row.proxima_data).slice(8, 10)) || undefined;
       let guard = 0;
       while (date <= last && guard < 60) {
         guard += 1;
@@ -765,7 +764,7 @@ export const getFinancePlanner = createServerFn({ method: "POST" })
             note: `Repete ${row.frequencia || "mensal"}`,
           });
         }
-        date = nextOccurrence(date, row.frequencia);
+        date = nextOccurrence(date, row.frequencia, anchorDay);
       }
     }
     return items.sort(
