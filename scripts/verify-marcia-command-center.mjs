@@ -61,8 +61,8 @@ assert.match(providerAi, /fetchAiProvider\("OpenRouter"/, "OpenRouter must use t
 assert.match(providerAi, /data_collection: "deny"/, "OpenRouter must deny data collection routing");
 assert.match(
   aiModelConfig,
-  /meta\/muse-ember-1\.1:free/,
-  "default AI model must be the free Muse Ember",
+  /openrouter\/free/,
+  "default AI model must be the free OpenRouter Free",
 );
 assert.match(marciaAi, /openRouterChat/, "single AI entry point must use OpenRouter by default");
 assert.match(providerAi, /fetchAiProvider\("OpenAI"/, "OpenAI must use the timeout guard");
