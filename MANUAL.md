@@ -1,6 +1,6 @@
 # Manual de Remix — MárcIA
 
-> **Registro histórico (legado Lovable/Remix):** este documento descreve o modelo antigo de entrega por Remix na Lovable. A MárcIA atual roda em GitHub + Supabase + Vercel, com IA Muse Ember gratuita via OpenRouter, e não depende mais da Lovable. Não use este roteiro como instrução atual de entrega; o novo modelo de distribuição de clones depende de decisão do proprietário.
+> **Registro histórico (legado Lovable/Remix):** este documento descreve o modelo antigo de entrega por Remix na Lovable. A MárcIA atual roda em GitHub + Supabase + Vercel, com IA OpenRouter Free gratuita via OpenRouter, e não depende mais da Lovable. Não use este roteiro como instrução atual de entrega; o novo modelo de distribuição de clones depende de decisão do proprietário.
 
 
 Este é o roteiro de entrega por Remix. O aluno não precisa entender GitHub, servidor, banco, Supabase, SQL, migration ou variável de ambiente. As integrações são preenchidas dentro do próprio sistema, em Master → Integrações, sem usar o chat ou créditos de edição.
@@ -68,7 +68,7 @@ Depois do provisionamento, conecte a conta Google que receberá os agendamentos 
 
 ## 5. Preparar a IA
 
-Na tela da assistente, descreva o negócio em linguagem simples. O sistema usa o Muse Ember 1.1 gratuito via OpenRouter. O proprietário cria uma chave gratuita na própria conta OpenRouter (sem cartão e sem comprar créditos) e cola em Master → IA e créditos. O limite gratuito é de 50 chamadas por dia no total e 20 por minuto; ao atingir, a IA pausa sem fallback pago automático.
+Na tela da assistente, descreva o negócio em linguagem simples. O sistema usa o OpenRouter Free gratuito via OpenRouter. O proprietário cria uma chave gratuita na própria conta OpenRouter (sem cartão e sem comprar créditos) e cola em Master → IA e créditos. O limite gratuito é de 50 chamadas por dia no total e 20 por minuto; ao atingir, a IA pausa sem fallback pago automático.
 
 OpenAI e Anthropic são apenas opções pagas futuras com chave própria. Nas configurações de privacidade do OpenRouter, desative o uso/treinamento com modelos gratuitos. A MárcIA nunca deve inventar preço, política ou horário ausente.
 
@@ -132,7 +132,7 @@ Com a versão de teste publicada:
 - [ ] Google Agenda preenchido em Master → Integrações e URL de retorno autorizada no Google;
 - [ ] Google Agenda conectado e testado;
 - [ ] se houver venda de planos, token do provedor, URLs de checkout e webhook testados;
-- [ ] chave gratuita do OpenRouter salva e validada no Master; Muse Ember respondeu no teste;
+- [ ] chave gratuita do OpenRouter salva e validada no Master; OpenRouter Free respondeu no teste;
 - [ ] cliente e agendamento aparecem no clone correto;
 - [ ] conflito de horário é bloqueado;
 - [ ] OS criada e concluída;
