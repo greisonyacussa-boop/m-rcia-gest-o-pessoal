@@ -18,7 +18,7 @@ describe("IA gratuita padrão", () => {
   });
 
   test("nunca resolve para modelo pago", () => {
-    expect(DEFAULT_AI_MODEL).toBe("meta/muse-ember-1.1:free");
+    expect(DEFAULT_AI_MODEL).toBe("openrouter/free");
     expect(
       resolveOpenRouterModel({ optimized: false, configuredModel: "meta/muse-ember-1.1" }),
     ).toBe(DEFAULT_AI_MODEL);

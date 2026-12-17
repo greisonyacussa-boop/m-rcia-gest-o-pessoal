@@ -1,6 +1,6 @@
 // Entrada única de IA da MárcIA.
 //
-// Padrão gratuito: Muse Ember 1.1 via OpenRouter (chave gratuita do
+// Padrão gratuito: OpenRouter Free via OpenRouter (chave gratuita do
 // proprietário, salva criptografada no Master ou via OPENROUTER_API_KEY no
 // servidor), com limite de 50 chamadas/dia no total sem compra de créditos.
 // OpenAI e Anthropic continuam como alternativas BYOK pagas quando ativadas

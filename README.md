@@ -8,7 +8,7 @@ voz / texto / foto / WhatsApp → entendimento → pergunta curta → confirmaç
 
 ## Modelo TurboSaaS
 
-A MárcIA roda hoje em **GitHub + Supabase + Vercel**, sem depender da Lovable: código neste repositório, banco/autenticação/storage no Supabase, deploy na Vercel e IA Muse Ember gratuita via OpenRouter.
+A MárcIA roda hoje em **GitHub + Supabase + Vercel**, sem depender da Lovable: código neste repositório, banco/autenticação/storage no Supabase, deploy na Vercel e IA OpenRouter Free gratuita via OpenRouter.
 
 > Histórico: a distribuição para alunos já foi feita por Remix na Lovable (ver `MANUAL.md`, mantido como registro). O novo modelo de entrega de clones ainda depende de decisão do proprietário; até lá, não prometa Remix/clonagem automática ao aluno.
 
@@ -72,7 +72,7 @@ Contas futuras e recorrências entram no calendário financeiro. O sistema avisa
 - Tailwind CSS + Radix/shadcn;
 - Supabase para banco, autenticação e storage;
 - Vercel para hospedagem/deploy;
-- Muse Ember 1.1 gratuito via OpenRouter para entendimento e organização financeira (50 chamadas/dia no total sem comprar créditos; chave gratuita salva no Master);
+- OpenRouter Free gratuito via OpenRouter para entendimento e organização financeira (50 chamadas/dia no total sem comprar créditos; chave gratuita salva no Master);
 - Evolution API para WhatsApp;
 - Stripe para assinaturas;
 - service worker e Web App Manifest.
