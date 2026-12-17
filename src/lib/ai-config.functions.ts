@@ -10,6 +10,8 @@ import {
 } from "./ai-model-config";
 
 async function assertSuperAdmin(supabase: any) {
+  const { assertUserPasswordReady } = await import("./company-admin-access.server");
+  await assertUserPasswordReady(supabase);
   const { data, error } = await supabase.rpc("is_super_admin");
   if (error || data !== true) throw new Error("Acesso restrito ao proprietário da instalação.");
 }
@@ -218,7 +220,12 @@ export const saveByokKey = createServerFn({ method: "POST" })
     await assertSuperAdmin(context.supabase);
     const { saveIntegrationValues, recordIntegrationTest } =
       await import("./integration-secrets.server");
-    await probeAiProvider(data.provider, data.apiKey);
+    try {
+      await probeAiProvider(data.provider, data.apiKey);
+    } catch {
+      // Não propague mensagens externas que possam conter a credencial enviada.
+      throw new Error("Não foi possível validar a chave. Confira a credencial e a disponibilidade do provedor.");
+    }
     await saveIntegrationValues(
       INTEGRATION_BY_MODE[data.provider],
       { api_key: data.apiKey },
