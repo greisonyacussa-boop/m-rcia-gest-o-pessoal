@@ -147,7 +147,12 @@ export async function openRouterChat(key: string, model: string, messages: ChatM
     await res.body?.cancel().catch(() => undefined);
     throw new Error(openRouterFailureMessage(res.status));
   }
-  const data: any = await res.json();
+  let data: any;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error("O OpenRouter não concluiu a resposta a tempo ou retornou uma resposta inválida. Tente novamente; nenhum fallback pago foi usado.");
+  }
   // O OpenRouter pode devolver erro dentro de um HTTP 200.
   if (data?.error) {
     const code = Number(data.error.code ?? data.error.status ?? 502);

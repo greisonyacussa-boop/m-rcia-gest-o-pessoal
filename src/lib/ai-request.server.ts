@@ -4,9 +4,9 @@
  * Sem um AbortSignal, uma conexão que não encerra mantém a interface do
  * assinante em "analisando" indefinidamente e impede o reembolso do crédito.
  */
-export const AI_REQUEST_TIMEOUT_MS = 25_000;
+export const AI_REQUEST_TIMEOUT_MS = 90_000;
 export const AI_REQUEST_MAX_ATTEMPTS = 2;
-const AI_REQUEST_ATTEMPT_TIMEOUT_MS = 12_000;
+const AI_REQUEST_ATTEMPT_TIMEOUT_MS = 40_000;
 const AI_REQUEST_RETRY_DELAY_MS = 350;
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 
