@@ -252,7 +252,6 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
       cards,
       invoices,
       goals,
-      cardPendingRows,
       forecastRows,
     ] = await Promise.all([
       loadFinanceRows<any>(({ from: pageFrom, to: pageTo }) =>
@@ -322,23 +321,10 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
         .eq("status", "ativa")
         .order("created_at"),
       loadFinanceRows<any>(({ from: pageFrom, to: pageTo }) =>
-        db
-          .from("fin_lancamento")
-          .select("id,valor_cents,created_at")
-          .eq("company_id", data.companyId)
-          .eq("tipo", "despesa")
-          .eq("forma_pagamento", "cartao")
-          .eq("metadata->>card_settlement", "pending")
-          .neq("status", "cancelado")
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(pageFrom, pageTo),
-      ),
-      loadFinanceRows<any>(({ from: pageFrom, to: pageTo }) =>
       db.from("fin_lancamento")
         .select("id,tipo,valor_cents,status,competencia,pago_em,vencimento,forma_pagamento,metadata")
         .eq("company_id", data.companyId)
-        .in("status", ["pago", "pendente", "atrasado"])
+        .neq("status", "cancelado")
         .order("id").range(pageFrom, pageTo),
     ),
     ]);
@@ -424,8 +410,13 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
       categorySpending.categories.map((category) => [category.id, category.amountCents] as const),
     );
     const categoryTotalSpendCents = categorySpending.totalCents;
-    const cardPendingCents = cardPendingRows.reduce(
-      (total: number, row: any) => total + cents(row.valor_cents),
+    const cardPendingCents = forecastRows.reduce(
+      (total: number, row: any) =>
+        row.tipo === "despesa" &&
+        row.forma_pagamento === "cartao" &&
+        readFinanceCardSettlement(row.metadata) === "pending"
+          ? total + cents(row.valor_cents)
+          : total,
       0,
     );
     const categoryList = categorySpending.categories;
