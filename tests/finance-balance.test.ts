@@ -268,3 +268,22 @@ describe("loader paginado de lançamentos", () => {
     ).rejects.toThrow("falha do banco");
   });
 });
+
+describe("regressões de pagamentos antecipados e parciais", () => {
+  test("pagamento antecipado de competência futura reduz caixa no mês pago", () => {
+    const rows = [
+      entry("2026-12-01", "receita", 300000),
+      entry("2027-01-10", "despesa", 80000, "pago", { paidAt: "2026-12-15" }),
+    ];
+    expect(calculateFinanceBalance(rows, { from: "2026-12-01", to: "2026-12-31" })).toMatchObject({ spentCents: 80000, availableCents: 220000 });
+    expect(calculateFinanceBalance(rows, { from: "2027-01-01", to: "2027-01-31" })).toMatchObject({ openingBalanceCents: 220000, spentCents: 0, availableCents: 220000 });
+  });
+  test("quitação parcial não desconta novamente a parcela em aberto", () => {
+    const rows = [
+      entry("2026-12-01", "receita", 100000),
+      entry("2026-12-02", "despesa", 30000, "pago", { paymentMethod: "cartao", cardSettlement: "paid", paidAt: "2026-12-10" }),
+      entry("2026-12-02", "despesa", 20000, "pago", { paymentMethod: "cartao", cardSettlement: "pending" }),
+    ];
+    expect(summarizeFinanceCash(rows, { from: "2026-12-01", to: "2026-12-31" })).toMatchObject({ availableCents: 70000, spentCents: 30000, cardPendingCents: 20000, cardExpenseCents: 50000 });
+  });
+});
