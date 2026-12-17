@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Seleção do provedor de IA: Muse Ember gratuito no OpenRouter (padrão)
+// Seleção do provedor de IA: OpenRouter Free gratuito no OpenRouter (padrão)
 // ou BYOK pago OpenAI/Anthropic,
 // um único ativo por vez. A chave nunca sai do servidor.
 import type { ChatMsg } from "./marcia-ai.server";
@@ -21,7 +21,7 @@ export const AI_MODEL_OPTIONS: Record<AiMode, { id: string; label: string; hint:
   openrouter: [
     {
       id: DEFAULT_AI_MODEL,
-      label: "Muse Ember 1.1 (grátis)",
+      label: "OpenRouter Free (grátis)",
       hint: "50 chamadas/dia no total, 20/min, sem cartão ou créditos",
     },
   ],
@@ -102,7 +102,7 @@ export async function aiProviderKey(mode: AiMode) {
 /**
  * Retorna a resposta BYOK apenas quando OpenAI/Anthropic estão ativos,
  * validados e com chave; nos demais casos retorna null e a entrada única
- * segue para o Muse Ember gratuito no OpenRouter.
+ * segue para o OpenRouter Free gratuito no OpenRouter.
  */
 export async function maybeByokChat(messages: ChatMsg[]): Promise<string | null> {
   const cfg = await getAiProviderConfig();
