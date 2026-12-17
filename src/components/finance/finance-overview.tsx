@@ -7,6 +7,9 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarClock,
+  AlertCircle,
+  TrendingDown,
+  Wallet,
   CreditCard,
   Eye,
   EyeOff,
@@ -246,7 +249,9 @@ function FinancialRadar({ data }: { data: FinanceOverviewData }) {
             <strong className="font-display text-3xl font-black tabular-nums">{score}<span className="text-sm text-muted-foreground">/100</span></strong>
             <span className={`text-sm font-bold ${score >= 75 ? "text-emerald-600 dark:text-emerald-400" : score >= 45 ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"}`}>{label}</span>
           </div>
-          <progress className="mt-2 h-2 w-full accent-[color:var(--brand)]" value={score} max={100} aria-label="Pontuação financeira" />
+          <div role="progressbar" aria-label="Pontuação financeira" aria-valuemin={0} aria-valuemax={100} aria-valuenow={score} className="mt-3 h-3 overflow-hidden rounded-full bg-muted">
+            <div className={`h-full rounded-full transition-all duration-300 ${score >= 75 ? "bg-emerald-500" : score >= 45 ? "bg-amber-500" : "bg-rose-500"}`} style={{ width: `${score}%` }} />
+          </div>
           <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
             <li>{cash < 0 ? "Saldo disponível negativo." : "Saldo disponível não negativo."}</li>
             <li>{t.spentCents > t.receivedCents ? "Saídas superam entradas confirmadas." : "Saídas não superam entradas confirmadas."}</li>
@@ -284,16 +289,18 @@ function FinancialAlerts({ data, links }: { data: FinanceOverviewData; links: Fi
       <p className="mt-1 text-xs text-muted-foreground">Análise automática dos dados disponíveis no painel.</p>
       {alerts.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Nenhum alerta identificado nos dados exibidos.</p> : (
         <div className="mt-3 space-y-2">
-          {alerts.map(alert => (
+          {alerts.map(alert => {
+            const AlertIcon = alert.title === "Atenção aos cartões" ? CreditCard : alert.title === "Saídas acima das entradas" ? Wallet : alert.title === "Previsão de saldo negativo" ? TrendingDown : alert.title === "Saldo negativo" ? AlertCircle : CalendarClock;
+            return (
             <Link key={alert.title} to={alert.to} className="flex items-start gap-3 rounded-xl border border-border p-3 hover:bg-muted/50">
-              <CalendarClock className={`mt-0.5 size-4 shrink-0 ${alert.urgent ? "text-rose-600 dark:text-rose-400" : "text-amber-600 dark:text-amber-400"}`} />
+              <AlertIcon className={`mt-0.5 size-4 shrink-0 ${alert.urgent ? "text-rose-600 dark:text-rose-400" : "text-amber-600 dark:text-amber-400"}`} />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-bold">{alert.title}</div>
                 <p className="mt-1 text-xs text-muted-foreground">{alert.body}</p>
               </div>
               <ArrowRight className="mt-1 size-4 shrink-0 text-muted-foreground" />
             </Link>
-          ))}
+          ); })}
         </div>
       )}
     </section>
@@ -406,7 +413,10 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
                 Math.abs(value) >= 1000 ? `${Math.round(value / 1000)}k` : String(Math.round(value))
               }
             />
-            <Tooltip formatter={(value: any) => money(Number(value) * 100)} />
+            <Tooltip formatter={(value: any) => money(Number(value) * 100)}
+              contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", borderRadius: 12, color: "var(--card-foreground)", fontSize: 12 }}
+              labelStyle={{ color: "var(--card-foreground)", fontWeight: 600 }}
+              itemStyle={{ color: "var(--card-foreground)" }} />
             <Area
               type="linear"
               dataKey="entradas"
@@ -604,7 +614,9 @@ function Categories({ data }: { data: FinanceOverviewData }) {
             <PieChart>
               <Tooltip
                 formatter={(value: any) => money(Number(value))}
-                contentStyle={{ borderRadius: 12, fontSize: 12 }}
+                contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", color: "var(--card-foreground)", borderRadius: 12, fontSize: 12 }}
+                labelStyle={{ color: "var(--card-foreground)" }}
+                itemStyle={{ color: "var(--card-foreground)" }}
               />
               <Pie
                 data={slices}
