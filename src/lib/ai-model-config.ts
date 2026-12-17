@@ -4,7 +4,9 @@
 export const DEFAULT_AI_PROVIDER = "openrouter" as const;
 export const DEFAULT_AI_MODEL = "openrouter/free" as const;
 
-export type AiMode = "openrouter" | "openai" | "anthropic";
+export const GEMINI_FLASH_MODEL = "gemini-2.5-flash" as const;
+
+export type AiMode = "gemini" | "openrouter" | "openai" | "anthropic";
 
 export const OPENROUTER_FREE_MODEL_IDS = [DEFAULT_AI_MODEL] as const;
 
@@ -14,7 +16,7 @@ export const OPENROUTER_FREE_MODEL_IDS = [DEFAULT_AI_MODEL] as const;
  * para a troca funcionar antes e depois da migration de ai_provider_config.
  */
 export function normalizeAiMode(mode: unknown): AiMode {
-  return mode === "openai" || mode === "anthropic" ? mode : DEFAULT_AI_PROVIDER;
+  return mode === "gemini" || mode === "openai" || mode === "anthropic" ? mode : DEFAULT_AI_PROVIDER;
 }
 
 export function isOpenRouterFreeModel(
