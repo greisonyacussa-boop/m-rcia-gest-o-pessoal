@@ -181,6 +181,7 @@ export function FinanceOverview({
       ) : (
       <>
       <FinancialRadar data={data} />
+      <FinancialAlerts data={data} links={links} />
 
       <section className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,.6fr)]">
         <Evolution data={data} links={links} />
@@ -256,6 +257,44 @@ function FinancialRadar({ data }: { data: FinanceOverviewData }) {
             <p className="mt-1">Saldo não negativo: {cashScore}/30. Margem de entradas após saídas: {flowScore}/40. Cobertura de cartões em aberto e contas pendentes: {coverageScore}/30. Sem entradas confirmadas, a margem recebe zero. Não considera patrimônio, renda futura ou histórico de crédito.</p>
           </details>
         </>
+      )}
+    </section>
+  );
+}
+
+
+function FinancialAlerts({ data, links }: { data: FinanceOverviewData; links: FinanceLinks }) {
+  const t = data.totals;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+  const overdue = data.upcoming.filter(item => item.type === "despesa" && (item.status === "atrasado" || item.dueDate < today));
+  const dueSoon = data.upcoming.filter(item => item.type === "despesa" && item.status !== "atrasado" && item.dueDate >= today);
+  const alerts: Array<{ title: string; body: string; urgent: boolean; to: FinanceLinks[keyof FinanceLinks] }> = [];
+  if (t.availableCents < 0) alerts.push({ title: "Saldo negativo", body: "Seu saldo no período está negativo em " + money(-t.availableCents) + ".", urgent: true, to: links.transactions });
+  if (overdue.length) alerts.push({ title: "Contas vencidas", body: "Há despesas vencidas na lista de próximos compromissos. Confira o calendário.", urgent: true, to: links.planner });
+  if (t.leftoverCents < 0) alerts.push({ title: "Previsão de saldo negativo", body: "As entradas e saídas previstas indicam falta de " + money(-t.leftoverCents) + ", sem descontar cartões em aberto.", urgent: true, to: links.planner });
+  if (t.spentCents > t.receivedCents) alerts.push({ title: "Saídas acima das entradas", body: "Diferença de " + money(t.spentCents - t.receivedCents) + " no período.", urgent: false, to: links.transactions });
+  if (t.cardPendingCents > 0 && t.cardPendingCents > Math.max(0, t.availableCents)) alerts.push({ title: "Atenção aos cartões", body: "O saldo não cobre todos os cartões em aberto de uma vez. Confira os vencimentos.", urgent: false, to: links.card });
+  if (dueSoon.length) alerts.push({ title: "Próximos vencimentos", body: "Há contas a vencer na lista de próximos 14 dias. Confira as datas.", urgent: false, to: links.planner });
+  return (
+    <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]" aria-label="Alertas financeiros">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-display text-base font-black">Central de alertas</h2>
+        <span className="text-xs text-muted-foreground">{alerts.length} alerta(s)</span>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">Análise automática dos dados disponíveis no painel.</p>
+      {alerts.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Nenhum alerta identificado nos dados exibidos.</p> : (
+        <div className="mt-3 space-y-2">
+          {alerts.map(alert => (
+            <Link key={alert.title} to={alert.to} className="flex items-start gap-3 rounded-xl border border-border p-3 hover:bg-muted/50">
+              <CalendarClock className={`mt-0.5 size-4 shrink-0 ${alert.urgent ? "text-rose-600 dark:text-rose-400" : "text-amber-600 dark:text-amber-400"}`} />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold">{alert.title}</div>
+                <p className="mt-1 text-xs text-muted-foreground">{alert.body}</p>
+              </div>
+              <ArrowRight className="mt-1 size-4 shrink-0 text-muted-foreground" />
+            </Link>
+          ))}
+        </div>
       )}
     </section>
   );
