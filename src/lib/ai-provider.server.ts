@@ -5,6 +5,7 @@
 import type { ChatMsg } from "./marcia-ai.server";
 import {
   DEFAULT_AI_MODEL,
+  GEMINI_FLASH_MODEL,
   isOpenRouterFreeModel,
   normalizeAiMode,
   openRouterFailureMessage,
@@ -18,6 +19,7 @@ export type { AiMode };
 export const AI_MODEL_OPTIONS: Record<AiMode, { id: string; label: string; hint: string }[]> = {
   // Somente o modelo gratuito: nenhum modelo pago do OpenRouter é oferecido,
   // para não gerar cobrança acidental.
+  gemini: [{ id: GEMINI_FLASH_MODEL, label: "Gemini 2.5 Flash", hint: "Disponibilidade e cobrança dependem do projeto Google" }],
   openrouter: [
     {
       id: DEFAULT_AI_MODEL,
@@ -44,6 +46,7 @@ export const AI_MODEL_OPTIONS: Record<AiMode, { id: string; label: string; hint:
 };
 
 export const AI_INTEGRATION_BY_MODE = {
+  gemini: "ai_gemini",
   openrouter: "ai_openrouter",
   openai: "ai_openai",
   anthropic: "ai_anthropic",
@@ -107,7 +110,7 @@ export async function aiProviderKey(mode: AiMode) {
 export async function maybeByokChat(messages: ChatMsg[]): Promise<string | null> {
   const cfg = await getAiProviderConfig();
   const mode = normalizeAiMode(cfg?.mode);
-  if (!cfg || mode === "openrouter" || cfg.test_ok !== true) return null;
+  if (!cfg || (mode === "openrouter" || mode === "gemini") || cfg.test_ok !== true) return null;
   const key = await aiProviderKey(mode);
   if (!key) return null;
   const model =
@@ -224,4 +227,15 @@ export async function anthropicChat(key: string, model: string, messages: ChatMs
   if (!res.ok) throw new Error(`Anthropic recusou a chamada (${res.status}).`);
   const data: any = await res.json();
   return String((data?.content ?? []).find((c: any) => c.type === "text")?.text || "").trim();
+}
+
+// Probe only: never send financial context to the free API.
+export async function probeGemini(key: string) {
+  const res = await fetchAiProvider("Gemini", "https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_FLASH_MODEL + ":generateContent", {
+    method: "POST", headers: {"x-goog-api-key": key, "Content-Type": "application/json"},
+    body: JSON.stringify({contents:[{parts:[{text:"Reply OK"}]}],generationConfig:{maxOutputTokens:128,thinkingConfig:{thinkingBudget:0}}}),
+  }, {nonRetryableStatuses:new Set([429])});
+  if (!res.ok) { await res.body?.cancel().catch(()=>undefined); throw new Error("Gemini recusou o teste ("+res.status+")."); }
+  const data = await res.json().catch(()=>null);
+  if (!data?.candidates?.[0]?.content?.parts?.some((p:any)=>typeof p.text==="string" && p.text.trim())) throw new Error("Gemini não retornou texto no teste.");
 }
