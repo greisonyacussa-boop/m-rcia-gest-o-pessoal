@@ -34,7 +34,7 @@ assert.match(chat, /onConfirm\(\)/, "confirmation must be an explicit user actio
 assert.match(chat, /está analisando/, "AI latency must show the animated assistant state");
 assert.match(
   aiRequest,
-  /AI_REQUEST_TIMEOUT_MS = 25_000/,
+  /AI_REQUEST_TIMEOUT_MS = 90_000/,
   "AI requests must have a bounded server timeout",
 );
 assert.match(
