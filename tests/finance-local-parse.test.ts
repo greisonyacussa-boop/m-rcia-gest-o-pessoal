@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { parseSimpleFinanceCommand } from "../src/lib/finance-local-parse";
+import {
+  parsePureFinanceIntent,
+  parseSimpleFinanceCommand,
+} from "../src/lib/finance-local-parse";
 
 const categories = [
   { id: "11111111-1111-1111-1111-111111111111", name: "Mercado", type: "despesa" as const },
@@ -73,6 +76,61 @@ describe("parse local de lançamento simples", () => {
     // Outro número solto e transferência.
     expect(parseSimpleFinanceCommand("20 escola 2 filhos", categories, today)).toBeNull();
     expect(parseSimpleFinanceCommand("200 transferencia escola", categories, today)).toBeNull();
+  });
+
+  test("shorthand de receita: salário/venda sem verbo (relato de produção)", () => {
+    const salario = parseSimpleFinanceCommand("250 salário dia 16", categories, today);
+    expect(salario?.intent).toBe("record_income");
+    expect(salario?.type).toBe("receita");
+    expect(salario?.amountCents).toBe(25000);
+    expect(salario?.date).toBe("2026-12-16");
+    expect(salario?.categoryName).toBe("Salário");
+    expect(salario?.paymentStatus).toBe("paid");
+
+    const salarioPix = parseSimpleFinanceCommand("938 salario pix", categories, today);
+    expect(salarioPix?.intent).toBe("record_income");
+    expect(salarioPix?.amountCents).toBe(93800);
+    expect(salarioPix?.summary).toBe("Salario");
+    expect(salarioPix?.categoryName).toBe("Salário");
+
+    const venda = parseSimpleFinanceCommand("500 venda pix hoje", categories, today);
+    expect(venda?.intent).toBe("record_income");
+    expect(venda?.amountCents).toBe(50000);
+    expect(venda?.date).toBe(today);
+    expect(venda?.summary).toBe("Venda");
+
+    const pixRecebido = parseSimpleFinanceCommand("300 pix recebido", categories, today);
+    expect(pixRecebido?.intent).toBe("record_income");
+    expect(pixRecebido?.amountCents).toBe(30000);
+
+    const transferencia = parseSimpleFinanceCommand(
+      "300 transferência recebida",
+      categories,
+      today,
+    );
+    expect(transferencia?.intent).toBe("record_income");
+  });
+
+  test("receita shorthand ambígua continua com a IA (null)", () => {
+    // Futuro não é lançamento.
+    expect(parseSimpleFinanceCommand("amanhã cai o salário", categories, today)).toBeNull();
+    expect(parseSimpleFinanceCommand("250 salário amanhã", categories, today)).toBeNull();
+    expect(parseSimpleFinanceCommand("250 salário vai cair", categories, today)).toBeNull();
+    // Pergunta e valor sozinho não fecham.
+    expect(parseSimpleFinanceCommand("250 salário?", categories, today)).toBeNull();
+    expect(parseSimpleFinanceCommand("250", categories, today)).toBeNull();
+    // Parcela e transferência sem "recebida".
+    expect(parseSimpleFinanceCommand("900 salário em 3x", categories, today)).toBeNull();
+    expect(parseSimpleFinanceCommand("300 transferência", categories, today)).toBeNull();
+  });
+
+  test("intenção pura sem valor pergunta localmente", () => {
+    expect(parsePureFinanceIntent("Registrar receita")).toBe("record_income");
+    expect(parsePureFinanceIntent("registrar gasto")).toBe("record_expense");
+    expect(parsePureFinanceIntent("lançar uma despesa")).toBe("record_expense");
+    expect(parsePureFinanceIntent("registrar receita de 250")).toBeNull();
+    expect(parsePureFinanceIntent("criar meta")).toBeNull();
+    expect(parsePureFinanceIntent("oi")).toBeNull();
   });
 
   test("ambíguo ou complexo continua com a IA (null)", () => {

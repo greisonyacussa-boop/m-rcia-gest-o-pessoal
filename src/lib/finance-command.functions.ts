@@ -26,7 +26,10 @@ import {
   type FinanceCategoryOption,
 } from "./finance-category-confirmation";
 import { validateFinanceCategoryDraft } from "./finance-category-rules";
-import { parseSimpleFinanceCommand } from "./finance-local-parse";
+import {
+  parsePureFinanceIntent,
+  parseSimpleFinanceCommand,
+} from "./finance-local-parse";
 
 export type FinanceCommandIntent =
   | "record_expense"
@@ -772,13 +775,28 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
     // monta o rascunho sem chamar a IA gratuita (lenta e com cota diária)
     // e sem consumir crédito. O cartão de confirmação continua obrigatório
     // e qualquer ambiguidade cai no fluxo da IA abaixo.
-    const localDraft =
-      !command && !data.imageDataUrl && !data.pdf
+    // Com rascunho pendente, o caminho local só entra quando o pendente é a
+    // intenção pura ainda sem valor/descrição ("registrar receita" -> a
+    // resposta "250 salário dia 16" fecha local, sem IA). Rascunho com
+    // dados continua no fluxo de correção/IA de sempre.
+    const pendingPureIntent =
+      trustedPrevious &&
+      ["record_expense", "record_income"].includes(trustedPrevious.intent) &&
+      !trustedPrevious.amountCents &&
+      !trustedPrevious.summary
+        ? trustedPrevious.intent
+        : null;
+    const parsedLocalDraft =
+      (!command || pendingPureIntent) && !data.imageDataUrl && !data.pdf
         ? parseSimpleFinanceCommand(
             data.message,
             financeContext.categories,
             new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }),
           )
+        : null;
+    const localDraft =
+      parsedLocalDraft && (!pendingPureIntent || parsedLocalDraft.intent === pendingPureIntent)
+        ? parsedLocalDraft
         : null;
     if (localDraft) {
       const explicitPayment = resolveExplicitFinancePaymentMethod(data.message, command?.messages);
@@ -811,6 +829,33 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
         mode,
         assistantMessage,
         question?.quickReplies || categoryQuestion?.quickReplies || [],
+      );
+    }
+
+    // Intenção pura sem valor ("registrar receita", "registrar gasto"):
+    // pergunta valor e descrição localmente, sem IA nem crédito. A resposta
+    // em shorthand fecha pelo caminho local acima (pendingPureIntent).
+    const pureIntent =
+      !command && !data.imageDataUrl && !data.pdf
+        ? parsePureFinanceIntent(data.message)
+        : null;
+    if (pureIntent) {
+      const draft: FinanceCommandDraft = {
+        intent: pureIntent,
+        type: pureIntent === "record_income" ? "receita" : "despesa",
+        paymentStatus: "paid",
+        missing: ["summary", "amount"],
+        categoryUncertain: false,
+        awaitingCategoryName: false,
+      };
+      return persistTurn(
+        draft,
+        "question",
+        "question",
+        pureIntent === "record_income"
+          ? "Claro. Qual é o valor e a descrição da receita? Pode responder do seu jeito, por exemplo: 250 salário pix."
+          : "Claro. Qual é o valor e a descrição do gasto? Pode responder do seu jeito, por exemplo: 50 mercado pix.",
+        [],
       );
     }
 
