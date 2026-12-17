@@ -180,6 +180,8 @@ export function FinanceOverview({
         </section>
       ) : (
       <>
+      <FinancialRadar data={data} />
+
       <section className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,.6fr)]">
         <Evolution data={data} links={links} />
         <Categories data={data} />
@@ -211,6 +213,51 @@ export function FinanceOverview({
       </>
       )}
     </div>
+  );
+}
+
+
+/** Indicador educativo, baseado exclusivamente nos lançamentos do período. */
+function FinancialRadar({ data }: { data: FinanceOverviewData }) {
+  const t = data.totals;
+  const hasActivity = t.receivedCents > 0 || t.spentCents > 0 ||
+    t.pendingIncomeCents > 0 || t.pendingExpenseCents > 0 || t.cardPendingCents > 0;
+  const cash = t.availableCents;
+  const obligations = t.cardPendingCents + t.pendingExpenseCents;
+  const cashScore = cash >= 0 ? 30 : 0;
+  const flowScore = t.receivedCents > 0
+    ? Math.round(40 * Math.max(0, 1 - t.spentCents / t.receivedCents))
+    : 0;
+  const coverageScore = obligations > 0
+    ? Math.round(30 * Math.min(1, Math.max(0, cash / obligations)))
+    : 30;
+  const score = cashScore + flowScore + coverageScore;
+  const label = score >= 75 ? "Favorável" : score >= 45 ? "Atenção" : "Requer cuidado";
+  return (
+    <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
+      <h2 className="font-display text-base font-black">Radar financeiro</h2>
+      <p className="text-xs text-muted-foreground">Indicador educativo · não é score de crédito</p>
+      {!hasActivity ? (
+        <p className="mt-3 text-sm text-muted-foreground">Registre movimentações para receber sua análise.</p>
+      ) : (
+        <>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <strong className="font-display text-3xl font-black tabular-nums">{score}<span className="text-sm text-muted-foreground">/100</span></strong>
+            <span className={`text-sm font-bold ${score >= 75 ? "text-emerald-600 dark:text-emerald-400" : score >= 45 ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"}`}>{label}</span>
+          </div>
+          <progress className="mt-2 h-2 w-full accent-[color:var(--brand)]" value={score} max={100} aria-label="Pontuação financeira" />
+          <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+            <li>{cash < 0 ? "Saldo disponível negativo." : "Saldo disponível não negativo."}</li>
+            <li>{t.spentCents > t.receivedCents ? "Saídas superam entradas confirmadas." : "Saídas não superam entradas confirmadas."}</li>
+            <li>{obligations > Math.max(0, cash) ? "Saldo insuficiente para quitar todos os cartões em aberto e contas pendentes do período de uma vez." : "Saldo cobre os compromissos considerados."}</li>
+          </ul>
+          <details className="mt-3 text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-semibold">Como calculamos</summary>
+            <p className="mt-1">Saldo não negativo: {cashScore}/30. Margem de entradas após saídas: {flowScore}/40. Cobertura de cartões em aberto e contas pendentes: {coverageScore}/30. Sem entradas confirmadas, a margem recebe zero. Não considera patrimônio, renda futura ou histórico de crédito.</p>
+          </details>
+        </>
+      )}
+    </section>
   );
 }
 
