@@ -183,6 +183,7 @@ export function FinanceOverview({
         </section>
       ) : (
       <>
+      <FinancialSummary data={data} links={links} assistantName={assistantName} />
       <FinancialRadar data={data} />
       <FinancialAlerts data={data} links={links} />
 
@@ -222,6 +223,35 @@ export function FinanceOverview({
 
 
 /** Indicador educativo, baseado exclusivamente nos lançamentos do período. */
+function FinancialSummary({ data, links, assistantName }: { data: FinanceOverviewData; links: FinanceLinks; assistantName: string }) {
+  const t = data.totals;
+  const largest = [...data.categories].filter(item => item.amountCents > 0).sort((a, b) => b.amountCents - a.amountCents)[0];
+  const difference = t.receivedCents - t.spentCents;
+  const gap = Math.max(0, t.cardPendingCents + t.pendingExpenseCents - Math.max(0, t.availableCents));
+  const scenario = largest ? Math.round(largest.amountCents * 0.1) : 0;
+  const hasActivity = t.receivedCents > 0 || t.spentCents > 0 || t.cardPendingCents > 0 || t.pendingExpenseCents > 0 || t.pendingIncomeCents > 0 || !!largest;
+  return (
+    <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
+      <div className="flex items-center gap-2">
+        <Sparkles className="size-5 text-[color:var(--brand-text)]" />
+        <h2 className="font-display text-base font-black">Resumo da {assistantName}</h2>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">Análise automática do período · sem uso de IA</p>
+      {!hasActivity ? <p className="mt-3 text-sm text-muted-foreground">Registre movimentações para receber seu resumo.</p> : (
+        <div className="mt-3 space-y-3 text-sm">
+          <p>{difference < 0 ? "Suas saídas confirmadas superaram as entradas em " + money(-difference) + "." : "Suas entradas menos saídas confirmadas somam " + money(difference) + "."}</p>
+          {largest && <div className="rounded-xl border border-border p-3">
+            <p className="font-semibold">Maior categoria: {largest.name}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Gastos registrados: {money(largest.amountCents)}. Uma redução hipotética de 10% nessa categoria equivaleria a {money(scenario)}. Verifique se há despesas que podem ser reduzidas.</p>
+          </div>}
+          {gap > 0 && <p className="text-xs text-muted-foreground">Para quitar todos os cartões em aberto e despesas pendentes do período de uma vez, faltariam {money(gap)} considerando o saldo não negativo disponível. Priorize os vencimentos e confira os valores antes de pagar.</p>}
+          <Button asChild variant="outline" className="w-full"><Link to={links.chat}><Sparkles className="size-4" /> Conversar com {assistantName}</Link></Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function FinancialRadar({ data }: { data: FinanceOverviewData }) {
   const t = data.totals;
   const hasActivity = t.receivedCents > 0 || t.spentCents > 0 ||
