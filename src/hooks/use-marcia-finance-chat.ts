@@ -22,7 +22,7 @@ import {
 
 const CONFIRM_WORDS = /^(sim|confirmar|confirma|pode fazer|pode|execute|executar|ok)$/;
 const CANCEL_WORDS = /^(cancelar|cancela|nao|não)$/;
-const CHAT_REQUEST_TIMEOUT_MS = 35_000;
+const CHAT_REQUEST_TIMEOUT_MS = 65_000;
 
 function isTimeoutError(error: unknown) {
   if (!(error instanceof Error)) return false;

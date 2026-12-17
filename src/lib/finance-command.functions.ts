@@ -26,6 +26,7 @@ import {
   type FinanceCategoryOption,
 } from "./finance-category-confirmation";
 import { validateFinanceCategoryDraft } from "./finance-category-rules";
+import { parseSimpleFinanceCommand } from "./finance-local-parse";
 
 export type FinanceCommandIntent =
   | "record_expense"
@@ -765,6 +766,52 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
           );
         }
       }
+    }
+
+    // Caminho rápido local: frase simples e inequívoca de gasto/receita
+    // monta o rascunho sem chamar a IA gratuita (lenta e com cota diária)
+    // e sem consumir crédito. O cartão de confirmação continua obrigatório
+    // e qualquer ambiguidade cai no fluxo da IA abaixo.
+    const localDraft =
+      !command && !data.imageDataUrl && !data.pdf
+        ? parseSimpleFinanceCommand(
+            data.message,
+            financeContext.categories,
+            new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }),
+          )
+        : null;
+    if (localDraft) {
+      const explicitPayment = resolveExplicitFinancePaymentMethod(data.message, command?.messages);
+      const draft = resolveEntities(
+        { ...normalizeDraft(localDraft), paymentMethod: explicitPayment },
+        financeContext,
+      );
+      draft.paymentMethod = explicitPayment;
+      if (!draft.date) {
+        draft.date = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+      }
+      draft.missing = requiredFields(draft);
+      draft.awaitingCategoryName = false;
+      draft.categoryUncertain = isFinanceCategoryUncertain(draft, financeContext.categories);
+      const question = draft.missing[0] ? questionFor(draft.missing[0], financeContext) : null;
+      const categoryQuestion =
+        !question && draft.categoryUncertain
+          ? financeCategoryQuestion(
+              financeContext.categories,
+              draft.intent === "record_income" ? "receita" : "despesa",
+              draft.categoryName,
+            )
+          : null;
+      const assistantMessage =
+        question?.message || categoryQuestion?.message || actionMessage(draft.intent);
+      const mode = question || categoryQuestion ? "question" : "confirm";
+      return persistTurn(
+        draft,
+        mode === "question" ? "question" : "ready",
+        mode,
+        assistantMessage,
+        question?.quickReplies || categoryQuestion?.quickReplies || [],
+      );
     }
 
     const creditRef = `app-finance:${crypto.randomUUID()}`;

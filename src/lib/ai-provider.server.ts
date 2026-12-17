@@ -134,6 +134,11 @@ export async function openRouterChat(key: string, model: string, messages: ChatM
       body: JSON.stringify({
         model: safeModel,
         messages,
+        // A resposta esperada é um JSON curto: limitar a saída e zerar a
+        // temperatura evita modelo de raciocínio "pensando" por dezenas de
+        // segundos e reduz variação na extração.
+        max_tokens: 500,
+        temperature: 0,
         // Exclui provedores que coletam dados. Sem zdr=true: ele pode
         // inviabilizar o endpoint gratuito; o proprietário também deve
         // desativar treinamento de modelos gratuitos no OpenRouter.
