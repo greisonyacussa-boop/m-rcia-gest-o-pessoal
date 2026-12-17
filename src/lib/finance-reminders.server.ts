@@ -233,7 +233,8 @@ export async function syncFinanceRemindersForUser(input: {
         userId,
         payload: {
           title: row.title,
-          body: row.body || "",
+          // Não expor valores ou descrições financeiras na tela bloqueada.
+          body: "Abra o MárciA para conferir os detalhes do seu alerta financeiro.",
           url: typeof row.data?.route === "string" ? row.data.route : "/app/notificacoes",
           tag: row.id,
           notificationId: row.id,
