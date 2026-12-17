@@ -22,7 +22,6 @@ import {
   financeCategoryQuestion,
   findFinanceCategoryByName,
   isFinanceCategoryUncertain,
-  parseFinanceCategoryCorrection,
   type FinanceCategoryOption,
 } from "./finance-category-confirmation";
 import { validateFinanceCategoryDraft } from "./finance-category-rules";
@@ -30,6 +29,10 @@ import {
   parsePureFinanceIntent,
   parseSimpleFinanceCommand,
 } from "./finance-local-parse";
+import {
+  parseFinancePendingCategoryReply,
+  parseFinancePendingPaymentReply,
+} from "./finance-pending-reply";
 
 export type FinanceCommandIntent =
   | "record_expense"
@@ -626,10 +629,43 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
       nextDraft: FinanceCommandDraft,
       confirmPrefix: string,
     ): Promise<FinanceCommandTurn> {
-      const settled = { ...nextDraft, categoryUncertain: false, awaitingCategoryName: false };
+      const settled = {
+        ...nextDraft,
+        awaitingCategoryName: false,
+        categoryUncertain: isFinanceCategoryUncertain(nextDraft, financeContext.categories),
+      };
       const missingNow = requiredFields(settled);
       if (!missingNow.length) {
-        return persistTurn(settled, "ready", "confirm", confirmPrefix, []);
+        // Pagamento respondido mas categoria ainda incerta: pergunta a
+        // categoria localmente, um item de cada vez, antes do cartão.
+        if (
+          settled.categoryUncertain &&
+          ["record_expense", "record_income"].includes(settled.intent)
+        ) {
+          const categoryQuestion = financeCategoryQuestion(
+            financeContext.categories,
+            settled.intent === "record_income" ? "receita" : "despesa",
+            settled.categoryName,
+          );
+          return persistTurn(
+            settled,
+            "question",
+            "question",
+            `${confirmPrefix} ${categoryQuestion.message}`,
+            categoryQuestion.quickReplies,
+          );
+        }
+        const readyMessage =
+          confirmPrefix.includes("Confira") || confirmPrefix.includes("Vou ")
+            ? confirmPrefix
+            : `${confirmPrefix} ${actionMessage(settled.intent)}`;
+        return persistTurn(
+          { ...settled, categoryUncertain: false },
+          "ready",
+          "confirm",
+          readyMessage,
+          [],
+        );
       }
       const nextQuestion = questionFor(missingNow[0], financeContext);
       return persistTurn(
@@ -704,6 +740,35 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
       const isCancelOrConfirm = /^(cancelar|cancela|nao|não|sim|confirmar|confirma|ok)$/.test(
         foldedReply,
       );
+      // Resposta curta à pergunta de forma de pagamento ("Pix", "foi no
+      // cartão"): preenche o rascunho pendente localmente, sem IA nem
+      // crédito, e segue para a categoria (se incerta) ou para o cartão.
+      if (
+        !isCancelOrConfirm &&
+        !trustedPrevious.awaitingCategoryName &&
+        ["record_expense", "record_income"].includes(trustedPrevious.intent) &&
+        trustedPrevious.amountCents &&
+        trustedPrevious.summary
+      ) {
+        const paymentReply = parseFinancePendingPaymentReply(data.message);
+        if (paymentReply) {
+          const label =
+            (
+              {
+                pix: "Pix",
+                cartao: "Cartão",
+                dinheiro: "Dinheiro",
+                transferencia: "Transferência",
+                boleto: "Boleto",
+                outro: "Outro",
+              } as Record<string, string>
+            )[paymentReply] || paymentReply;
+          return await confirmOrAsk(
+            { ...trustedPrevious, paymentMethod: paymentReply },
+            `Certo, pagamento: ${label}.`,
+          );
+        }
+      }
       if (!isCancelOrConfirm && trustedPrevious.awaitingCategoryName) {
         try {
           const draftName = validateFinanceCategoryDraft({
@@ -727,7 +792,7 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
         }
       }
       if (!isCancelOrConfirm) {
-        const correction = parseFinanceCategoryCorrection(
+        const correction = parseFinancePendingCategoryReply(
           data.message,
           financeContext.categories,
           type,
