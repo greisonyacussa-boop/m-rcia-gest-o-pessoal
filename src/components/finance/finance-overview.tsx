@@ -43,7 +43,7 @@ export const money = (valueCents: number) =>
 
 export type FinanceOverviewData = Pick<
   FinanceDashboardSnapshot,
-  "period" | "totals" | "cashflow" | "categories" | "upcoming" | "latest" | "insight"
+  "period" | "totals" | "forecast" | "cashflow" | "categories" | "upcoming" | "latest" | "insight"
 >;
 
 /** Visão do mês — compartilhada entre o painel real e a demonstração. */
@@ -184,6 +184,7 @@ export function FinanceOverview({
       ) : (
       <>
       <FinancialSummary data={data} links={links} assistantName={assistantName} />
+      <FinancialForecast data={data} />
       <FinancialRadar data={data} />
       <FinancialAlerts data={data} links={links} />
 
@@ -248,6 +249,28 @@ function FinancialSummary({ data, links, assistantName }: { data: FinanceOvervie
           <Button asChild variant="outline" className="w-full"><Link to={links.chat}><Sparkles className="size-4" /> Conversar com {assistantName}</Link></Button>
         </div>
       )}
+    </section>
+  );
+}
+
+function FinancialForecast({ data }: { data: FinanceOverviewData }) {
+  const [days, setDays] = useState(30);
+  const point = data.forecast?.find(item => item.days === days);
+  if (!point) return null;
+  return (
+    <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
+      <h2 className="font-display text-base font-black">Previsão financeira</h2>
+      <p className="mt-1 text-xs text-muted-foreground">A partir de hoje · independente do filtro do mês</p>
+      <div className="my-3 grid grid-cols-3 gap-2">
+        {[30, 60, 90].map(value => <Button key={value} type="button" size="sm" variant={days === value ? "default" : "outline"} aria-pressed={days === value} onClick={() => setDays(value)}>{value} dias</Button>)}
+      </div>
+      <p className="text-xs text-muted-foreground">Saldo projetado até {point.date.split("-").reverse().join("/")}</p>
+      <strong className={`font-display text-3xl font-black tabular-nums ${point.balanceCents < 0 ? "text-rose-500" : "text-emerald-500"}`}>{money(point.balanceCents)}</strong>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+        <div><p className="text-xs text-muted-foreground">A receber</p><strong>{money(point.incomeCents)}</strong></div>
+        <div><p className="text-xs text-muted-foreground">A pagar (sem cartão)</p><strong>{money(point.expenseCents)}</strong></div>
+      </div>
+      <p className="mt-3 text-xs text-muted-foreground">Inclui lançamentos pendentes cadastrados, inclusive vencidos. Não inclui faturas de cartão em aberto, recorrências ainda não lançadas ou receitas não cadastradas. Não é garantia de saldo futuro.</p>
     </section>
   );
 }
