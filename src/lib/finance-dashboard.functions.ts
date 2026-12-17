@@ -33,7 +33,7 @@ export type FinanceDashboardSnapshot = {
     projectedCents: number;
     leftoverCents: number;
   };
-  forecast?: Array<{ days: number; date: string; incomeCents: number; expenseCents: number; balanceCents: number }>;
+  forecast?: Array<{ days: number; date: string; incomeCents: number; expenseCents: number; cardCents?: number; undatedCardCents?: number; balanceCents: number }>;
   cashflow: Array<{
     date: string;
     label: string;
@@ -353,17 +353,26 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
       const date = getFinanceCashDate(entry);
       return date && date <= todayIso ? sum + (entry.type === "receita" ? entry.amountCents : -entry.amountCents) : sum;
     }, 0);
+    // A fonte de verdade da quitação é card_settlement, não o status da compra.
+    // Não somar fin_fatura aos lançamentos: pode representar a mesma dívida.
     const forecast = [30, 60, 90].map(days => {
       const date = addDays(todayIso, days);
-      let incomeCents = 0, expenseCents = 0;
+      let incomeCents = 0, expenseCents = 0, cardCents = 0, undatedCardCents = 0;
       for (const row of forecastRows) {
-        if (!["pendente", "atrasado"].includes(row.status)) continue;
+        const settlement = readFinanceCardSettlement(row.metadata);
+        if (row.tipo === "despesa" && row.forma_pagamento === "cartao" && settlement === "pending") {
+          const due = String(row.vencimento || "").slice(0, 10);
+          if (!isIsoDate(due)) undatedCardCents += cents(row.valor_cents);
+          else if (due <= date) cardCents += cents(row.valor_cents);
+          continue;
+        }
+        if (settlement === "paid" || !["pendente", "atrasado"].includes(row.status)) continue;
         const due = String(row.vencimento || row.competencia || "").slice(0, 10);
         if (!isIsoDate(due) || due > date) continue;
         if (row.tipo === "receita") incomeCents += cents(row.valor_cents);
         else if (row.tipo === "despesa" && row.forma_pagamento !== "cartao") expenseCents += cents(row.valor_cents);
       }
-      return { days, date, incomeCents, expenseCents, balanceCents: todayBalance + incomeCents - expenseCents };
+      return { days, date, incomeCents, expenseCents, cardCents, undatedCardCents, balanceCents: todayBalance + incomeCents - expenseCents - cardCents };
     });
 
     const rows = transactions;
