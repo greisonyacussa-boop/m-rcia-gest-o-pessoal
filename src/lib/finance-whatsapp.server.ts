@@ -20,10 +20,13 @@ import {
   financeCategoryQuestion,
   findFinanceCategoryByName,
   isFinanceCategoryUncertain,
-  parseFinanceCategoryCorrection,
   type FinanceCategoryOption,
 } from "./finance-category-confirmation";
 import { isFinanceCategoryDuplicate, validateFinanceCategoryDraft } from "./finance-category-rules";
+import {
+  parseFinancePendingCategoryReply,
+  parseFinancePendingPaymentReply,
+} from "./finance-pending-reply";
 
 type FinanceIntent =
   | "record_expense"
@@ -688,6 +691,22 @@ export async function handleFinanceWhatsapp(input: {
   async function confirmOrAskWhatsapp(nextDraft: Draft, confirmPrefix: string) {
     const settled = { ...nextDraft, awaitingCategoryName: false };
     const missingNow = missing(settled);
+    if (
+      !missingNow.length &&
+      ["record_expense", "record_income"].includes(settled.intent) &&
+      isFinanceCategoryUncertain(settled, context.categories)
+    ) {
+      const categoryQuestion = financeCategoryQuestion(
+        context.categories,
+        settled.intent === "record_income" ? "receita" : "despesa",
+        settled.categoryName,
+      );
+      return saveWhatsappTurn(
+        settled,
+        "question",
+        `${confirmPrefix} ${categoryQuestion.message} Opções: ${categoryQuestion.quickReplies.join(", ")}.`,
+      );
+    }
     if (!missingNow.length) {
       return saveWhatsappTurn(
         settled,
@@ -775,6 +794,35 @@ export async function handleFinanceWhatsapp(input: {
     const isCancelOrConfirm = /^(cancelar|cancela|nao|não|sim|confirmar|confirma|ok)$/.test(
       foldedReply,
     );
+    // Resposta curta à pergunta de forma de pagamento ("Pix", "foi no
+    // cartão"): preenche o rascunho pendente localmente, sem IA nem
+    // crédito, e segue para a categoria (se incerta) ou para o cartão.
+    if (
+      !isCancelOrConfirm &&
+      !previousWhatsapp.awaitingCategoryName &&
+      ["record_expense", "record_income"].includes(previousWhatsapp.intent) &&
+      previousWhatsapp.amountCents &&
+      previousWhatsapp.summary
+    ) {
+      const paymentReply = parseFinancePendingPaymentReply(input.message);
+      if (paymentReply) {
+        const label =
+          (
+            {
+              pix: "Pix",
+              cartao: "Cartão",
+              dinheiro: "Dinheiro",
+              transferencia: "Transferência",
+              boleto: "Boleto",
+              outro: "Outro",
+            } as Record<string, string>
+          )[paymentReply] || paymentReply;
+        return await confirmOrAskWhatsapp(
+          { ...previousWhatsapp, paymentMethod: paymentReply },
+          `Certo, pagamento: ${label}.`,
+        );
+      }
+    }
     if (!isCancelOrConfirm && previousWhatsapp.awaitingCategoryName) {
       try {
         const validated = validateFinanceCategoryDraft({
@@ -796,7 +844,7 @@ export async function handleFinanceWhatsapp(input: {
       }
     }
     if (!isCancelOrConfirm) {
-      const correction = parseFinanceCategoryCorrection(input.message, context.categories, type);
+      const correction = parseFinancePendingCategoryReply(input.message, context.categories, type);
       if (correction?.action === "choose") {
         return await confirmOrAskWhatsapp(
           {
