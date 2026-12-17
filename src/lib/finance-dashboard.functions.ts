@@ -253,6 +253,7 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
       invoices,
       goals,
       cardPendingRows,
+      forecastRows,
     ] = await Promise.all([
       loadFinanceRows<any>(({ from: pageFrom, to: pageTo }) =>
         db
@@ -333,6 +334,13 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
           .order("id", { ascending: true })
           .range(pageFrom, pageTo),
       ),
+      loadFinanceRows<any>(({ from: pageFrom, to: pageTo }) =>
+      db.from("fin_lancamento")
+        .select("id,tipo,valor_cents,status,competencia,pago_em,vencimento,forma_pagamento,metadata")
+        .eq("company_id", data.companyId)
+        .in("status", ["pago", "pendente", "atrasado"])
+        .order("id").range(pageFrom, pageTo),
+    ),
     ]);
 
     const failed = [upcomingRows, accounts, categories, budgets, cards, invoices, goals].find(
@@ -341,13 +349,6 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
     if (failed) throw new Error(failed.message);
 
     // Projeção independente do filtro mensal, com saldo realizado até hoje.
-    const forecastRows = await loadFinanceRows<any>(({ from: pageFrom, to: pageTo }) =>
-      db.from("fin_lancamento")
-        .select("id,tipo,valor_cents,status,competencia,pago_em,vencimento,forma_pagamento,metadata")
-        .eq("company_id", data.companyId)
-        .in("status", ["pago", "pendente", "atrasado"])
-        .order("id").range(pageFrom, pageTo),
-    );
     const forecastEntries = forecastRows.map(financeBalanceEntryFromRow);
     const todayBalance = forecastEntries.reduce((sum, entry) => {
       const date = getFinanceCashDate(entry);
