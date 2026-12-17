@@ -502,7 +502,7 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
       </div>
       <div className="mt-2 h-[200px]">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={chart} margin={{ left: -18, right: 4, top: 8, bottom: 0 }}>
+          <AreaChart data={chart} margin={{ left: -18, right: 20, top: 8, bottom: 0 }}>
             <defs>
               <linearGradient id="ovIncome" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#10B981" stopOpacity={0.35} />
@@ -730,8 +730,8 @@ function Categories({ data }: { data: FinanceOverviewData }) {
       <p className="text-[11px] text-muted-foreground">
         Todas as categorias · cartão, Pix e outros meios juntos · {formatPeriodLabel(data.period)}
       </p>
-      <div className="mt-2 flex items-center gap-4 xl:flex-col xl:items-stretch">
-        <div className="relative h-[130px] w-[130px] shrink-0 xl:mx-auto">
+      <div className="mt-3 flex flex-col items-stretch gap-3 md:flex-row md:items-center xl:flex-col xl:items-stretch">
+        <div className="relative mx-auto h-[160px] w-[160px] shrink-0">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Tooltip
@@ -743,8 +743,8 @@ function Categories({ data }: { data: FinanceOverviewData }) {
               <Pie
                 data={slices}
                 dataKey="value"
-                innerRadius={42}
-                outerRadius={60}
+                innerRadius={53}
+                outerRadius={75}
                 paddingAngle={3}
                 strokeWidth={0}
                 style={{ cursor: chart.entries.length ? "pointer" : "default" }}
@@ -765,7 +765,7 @@ function Categories({ data }: { data: FinanceOverviewData }) {
             </strong>
           </div>
         </div>
-        <div className="max-h-64 min-w-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
+        <div className="min-w-0 flex-1 space-y-1.5 md:max-h-72 md:overflow-y-auto md:pr-1">
           {chart.entries.map((item) => (
             <button
               key={item.id}
