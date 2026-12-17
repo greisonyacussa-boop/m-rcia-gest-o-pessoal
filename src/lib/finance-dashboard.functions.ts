@@ -33,6 +33,7 @@ export type FinanceDashboardSnapshot = {
     projectedCents: number;
     leftoverCents: number;
   };
+  forecast?: Array<{ days: number; date: string; incomeCents: number; expenseCents: number; balanceCents: number }>;
   cashflow: Array<{
     date: string;
     label: string;
@@ -339,6 +340,32 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
     )?.error;
     if (failed) throw new Error(failed.message);
 
+    // Projeção independente do filtro mensal, com saldo realizado até hoje.
+    const forecastRows = await loadFinanceRows<any>(({ from: pageFrom, to: pageTo }) =>
+      db.from("fin_lancamento")
+        .select("id,tipo,valor_cents,status,competencia,pago_em,vencimento,forma_pagamento,metadata")
+        .eq("company_id", data.companyId)
+        .in("status", ["pago", "pendente", "atrasado"])
+        .order("id").range(pageFrom, pageTo),
+    );
+    const forecastEntries = forecastRows.map(financeBalanceEntryFromRow);
+    const todayBalance = forecastEntries.reduce((sum, entry) => {
+      const date = getFinanceCashDate(entry);
+      return date && date <= todayIso ? sum + (entry.type === "receita" ? entry.amountCents : -entry.amountCents) : sum;
+    }, 0);
+    const forecast = [30, 60, 90].map(days => {
+      const date = addDays(todayIso, days);
+      let incomeCents = 0, expenseCents = 0;
+      for (const row of forecastRows) {
+        if (!["pendente", "atrasado"].includes(row.status)) continue;
+        const due = String(row.vencimento || row.competencia || "").slice(0, 10);
+        if (!isIsoDate(due) || due > date) continue;
+        if (row.tipo === "receita") incomeCents += cents(row.valor_cents);
+        else if (row.tipo === "despesa" && row.forma_pagamento !== "cartao") expenseCents += cents(row.valor_cents);
+      }
+      return { days, date, incomeCents, expenseCents, balanceCents: todayBalance + incomeCents - expenseCents };
+    });
+
     const rows = transactions;
     const balanceEntries: FinanceBalanceEntry[] = [...historicalTransactions, ...rows].map(
       financeBalanceEntryFromRow,
@@ -480,6 +507,7 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
         projectedCents,
         leftoverCents,
       },
+      forecast,
       cashflow,
       categories: categoryList,
       budgets: budgetList,
