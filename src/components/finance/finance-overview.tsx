@@ -88,10 +88,12 @@ export function FinanceOverview({
       {banner}
 
       <section
-        className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5"
+        className="grid grid-cols-2 gap-2.5 xl:grid-cols-4"
         aria-label="Indicadores"
       >
+        <div className="col-span-2 xl:col-span-4">
         <Metric
+          featured
           icon={Scale}
           label="Saldo disponível"
           value={money(totals.availableCents)}
@@ -103,6 +105,7 @@ export function FinanceOverview({
           }
           tone={totals.availableCents >= 0 ? "cyan" : "amber"}
         />
+        </div>
         <Metric
           icon={ArrowDownLeft}
           label="Entrou"
@@ -194,22 +197,24 @@ function Metric({
   value,
   helper,
   tone,
+  featured = false,
 }: {
   icon: any;
   label: string;
   value: string;
   helper: ReactNode;
   tone: keyof typeof TONES;
+  featured?: boolean;
 }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-3.5 shadow-[var(--shadow-card)]">
+    <div className={`h-full min-w-0 rounded-2xl border p-3.5 shadow-[var(--shadow-card)] ${featured ? "border-[color:var(--brand-soft-strong)] bg-[color:var(--brand-soft)] p-5" : "border-border bg-card"}`}>
       <div className="flex items-center gap-2">
         <span className={`grid size-7 place-items-center rounded-lg ${TONES[tone]}`}>
           <Icon className="size-3.5" />
         </span>
         <span className="text-[11px] font-bold text-muted-foreground">{label}</span>
       </div>
-      <div className="mt-2 truncate font-display text-lg font-black tracking-[-.03em] sm:text-xl">
+      <div className={`mt-2 break-words font-display font-black tabular-nums tracking-[-.03em] ${featured ? "text-3xl sm:text-4xl" : "text-lg sm:text-xl"}`}>
         {value}
       </div>
       <div className="mt-0.5 text-[10px] text-muted-foreground">{helper}</div>
@@ -243,7 +248,7 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
         </div>
         <Link
           to={links.transactions}
-          className="text-xs font-extrabold text-[color:var(--brand-text)]"
+          className="shrink-0 whitespace-nowrap text-xs font-extrabold text-[color:var(--brand-text)]"
         >
           Ver extrato →
         </Link>
@@ -270,20 +275,22 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
               dataKey="label"
               tickLine={false}
               axisLine={false}
-              fontSize={10}
+              fontSize={11}
+              tick={{ fill: "var(--muted-foreground)" }}
               interval={interval}
             />
             <YAxis
               tickLine={false}
               axisLine={false}
-              fontSize={10}
+              fontSize={11}
+              tick={{ fill: "var(--muted-foreground)" }}
               tickFormatter={(value) =>
                 Math.abs(value) >= 1000 ? `${Math.round(value / 1000)}k` : String(Math.round(value))
               }
             />
             <Tooltip formatter={(value: any) => money(Number(value) * 100)} />
             <Area
-              type="monotone"
+              type="linear"
               dataKey="entradas"
               name="Entrou"
               stroke="#10B981"
@@ -291,7 +298,7 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
               fill="url(#ovIncome)"
             />
             <Area
-              type="monotone"
+              type="linear"
               dataKey="saidas"
               name="Saiu da conta"
               stroke="#F43F5E"
@@ -299,7 +306,7 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
               fill="url(#ovExpense)"
             />
             <Area
-              type="monotone"
+              type="linear"
               dataKey="cartao"
               name="Gasto no cartão"
               stroke="#8B5CF6"
@@ -307,7 +314,7 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
               fill="url(#ovCard)"
             />
             <Area
-              type="monotone"
+              type="linear"
               dataKey="saldo"
               name="Saldo acumulado"
               stroke="var(--brand)"
