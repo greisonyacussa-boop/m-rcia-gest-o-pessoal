@@ -20,7 +20,7 @@ export const Route = createFileRoute("/master/ia-creditos")({
 type Overview = Awaited<ReturnType<typeof getAiOverview>>;
 type Mode = "openrouter" | "openai" | "anthropic";
 const MODE_LABEL: Record<Mode, string> = {
-  openrouter: "Muse Ember grátis (OpenRouter)",
+  openrouter: "OpenRouter Free grátis (OpenRouter)",
   openai: "OpenAI (chave própria · pago)",
   anthropic: "Anthropic (chave própria · pago)",
 };
@@ -108,7 +108,7 @@ function AiCreditsPage() {
       <Card className="p-4 space-y-2">
         <SectionTitle icon={Wallet} title="2. Seu custo real de IA" />
         <p className="text-sm text-muted-foreground">
-          O padrão é o <strong>Muse Ember 1.1 gratuito no OpenRouter</strong>: 50 chamadas por dia
+          O padrão é o <strong>OpenRouter Free gratuito no OpenRouter</strong>: 50 chamadas por dia
           no total e 20 por minuto, sem cartão e sem comprar créditos. Ao atingir o limite, a IA
           pausa até alguns minutos ou o próximo dia (UTC), o crédito do assinante é devolvido em
           caso de falha e nenhum modelo pago é acionado automaticamente. Este painel mostra{" "}
