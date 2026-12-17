@@ -135,7 +135,7 @@ export function FinanceOverview({
         >
           <Metric
             icon={CreditCard}
-            label="Cartão · em aberto"
+            label="Cartão · total em aberto"
             value={money(totals.cardPendingCents)}
             helper={`gastos neste período: ${money(totals.cardExpenseCents)} · ver detalhes`}
             tone="violet"
@@ -145,7 +145,7 @@ export function FinanceOverview({
           icon={PiggyBank}
           label="Sobra prevista"
           value={money(totals.leftoverCents)}
-          helper={totals.leftoverCents >= 0 ? "após contas do período" : "faltará no período"}
+          helper="Inclui contas pendentes do período; não desconta cartão em aberto"
           tone={totals.leftoverCents >= 0 ? "cyan" : "amber"}
         />
       </section>
