@@ -270,7 +270,12 @@ function FinancialForecast({ data }: { data: FinanceOverviewData }) {
         <div><p className="text-xs text-muted-foreground">A receber</p><strong>{money(point.incomeCents)}</strong></div>
         <div><p className="text-xs text-muted-foreground">A pagar (sem cartão)</p><strong>{money(point.expenseCents)}</strong></div>
       </div>
-      <p className="mt-3 text-xs text-muted-foreground">Inclui lançamentos pendentes cadastrados, inclusive vencidos. Não inclui faturas de cartão em aberto, recorrências ainda não lançadas ou receitas não cadastradas. Não é garantia de saldo futuro.</p>
+      <div className="mt-3 rounded-xl border border-border p-3 text-sm">
+        <p className="text-xs text-muted-foreground">Cartão em aberto com vencimento até a data</p>
+        <strong>{money(point.cardCents ?? 0)}</strong>
+        {(point.undatedCardCents ?? 0) > 0 && <p className="mt-2 text-xs text-amber-500">Cartão sem vencimento cadastrado: {money(point.undatedCardCents ?? 0)} (fora da projeção). Saldo se também quitado: {money(point.balanceCents - (point.undatedCardCents ?? 0))}.</p>}
+      </div>
+      <p className="mt-3 text-xs text-muted-foreground">Inclui lançamentos pendentes e compras de cartão não quitadas com vencimento cadastrado, inclusive vencidos. Não soma faturas separadamente para evitar duplicidade. Não inclui recorrências ainda não lançadas ou receitas não cadastradas. Não é garantia de saldo futuro.</p>
     </section>
   );
 }
