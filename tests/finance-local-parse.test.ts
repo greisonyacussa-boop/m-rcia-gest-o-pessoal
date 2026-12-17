@@ -141,4 +141,67 @@ describe("parse local de lançamento simples", () => {
     expect(parseSimpleFinanceCommand("gastei 50 e depois recebi 100", categories, today)).toBeNull();
     expect(parseSimpleFinanceCommand("cria uma meta de 5000", categories, today)).toBeNull();
   });
+
+  test("categoria incerta pergunta em vez de chutar (categoryId nulo)", () => {
+    // Descrição desconhecida: nenhum hint, nenhuma categoria citada.
+    const desconhecida = parseSimpleFinanceCommand("50 xyzabc", categories, today);
+    expect(desconhecida?.amountCents).toBe(5000);
+    expect(desconhecida?.categoryId).toBeNull();
+    expect(desconhecida?.categoryName).toBeNull();
+
+    // Hint cuja categoria não existe na empresa (farmácia -> Saúde ausente).
+    const semCategoria = parseSimpleFinanceCommand("50 farmacia", categories, today);
+    expect(semCategoria?.categoryId).toBeNull();
+
+    // Dois hints diferentes na mesma frase: não escolhe o primeiro.
+    const doisHints = parseSimpleFinanceCommand(
+      "gastei 50 no mercado e na farmacia",
+      categories,
+      today,
+    );
+    expect(doisHints?.categoryId).toBeNull();
+
+    // Hint que casa com mais de uma categoria existente: ambíguo.
+    const ambiguo = parseSimpleFinanceCommand(
+      "50 mercado",
+      [
+        ...categories,
+        {
+          id: "55555555-5555-5555-5555-555555555555",
+          name: "Mercado Livre",
+          type: "despesa" as const,
+        },
+      ],
+      today,
+    );
+    expect(ambiguo?.categoryId).toBeNull();
+
+    // Nome de categoria dentro de outra palavra não casa ("casamento").
+    const substring = parseSimpleFinanceCommand(
+      "gastei 50 no casamento",
+      [
+        ...categories,
+        {
+          id: "66666666-6666-6666-6666-666666666666",
+          name: "Casa",
+          type: "despesa" as const,
+        },
+      ],
+      today,
+    );
+    expect(substring?.categoryId).toBeNull();
+
+    // Receita shorthand sem categoria correspondente também pergunta.
+    const receita = parseSimpleFinanceCommand("500 venda pix hoje", categories, today);
+    expect(receita?.intent).toBe("record_income");
+    expect(receita?.categoryId).toBeNull();
+
+    // Categoria clara continua aplicada sem perguntar.
+    expect(parseSimpleFinanceCommand("50 mercado", categories, today)?.categoryName).toBe(
+      "Mercado",
+    );
+    expect(
+      parseSimpleFinanceCommand("250 salário dia 16", categories, today)?.categoryName,
+    ).toBe("Salário");
+  });
 });

@@ -381,15 +381,20 @@ async function summary(db: any, companyId: string, period: Draft["queryPeriod"])
 async function execute(db: any, companyId: string, userId: string, command: any) {
   const draft = normalize(command.draft);
   if (missing(draft).length) throw new Error("Ainda falta informação para confirmar.");
-  // Trava de segurança: um nome de categoria que não existe no cadastro da
-  // empresa nunca pode ser salvo — a correção precisa acontecer antes.
+  // Trava de segurança: lançamento sem categoria resolvida nunca é salvo
+  // em silêncio — nem nome inventado, nem categoria ausente. A MárcIA
+  // pergunta antes (categoryUncertain); se um pedido chegar aqui sem
+  // categoria, a execução para e a escolha precisa acontecer antes.
   if (
-    draft.categoryName &&
     !draft.categoryId &&
-    ["record_expense", "record_income", "create_bill", "create_recurring"].includes(draft.intent)
+    (["record_expense", "record_income"].includes(draft.intent) ||
+      (draft.categoryName &&
+        ["create_bill", "create_recurring"].includes(draft.intent)))
   ) {
     throw new Error(
-      `Não encontrei a categoria “${draft.categoryName}”. Escolha uma categoria existente ou crie uma nova antes de confirmar.`,
+      draft.categoryName
+        ? `Não encontrei a categoria “${draft.categoryName}”. Escolha uma categoria existente ou crie uma nova antes de confirmar.`
+        : "Não encontrei a categoria desse lançamento. Escolha uma categoria existente ou crie uma nova antes de confirmar.",
     );
   }
   const claimed = await db

@@ -84,7 +84,19 @@ export function isFinanceCategoryUncertain(
   const type: FinanceCategoryType =
     draft.type ?? (draft.intent === "record_income" ? "receita" : "despesa");
   if (draft.categoryId) {
-    return !categories.some((row) => row.id === draft.categoryId && row.type === type);
+    const byId = categories.find(
+      (row) => row.id === draft.categoryId && row.type === type,
+    );
+    if (!byId) return true;
+    // ID existente mas nome diferente do cadastro é chute inconsistente da
+    // IA: pergunta em vez de aceitar a categoria em silêncio.
+    if (
+      draft.categoryName &&
+      foldCategoryName(draft.categoryName) !== foldCategoryName(byId.name)
+    ) {
+      return true;
+    }
+    return false;
   }
   if (!draft.categoryName) return true;
   return findFinanceCategoryByName(categories, draft.categoryName, type) === null;
