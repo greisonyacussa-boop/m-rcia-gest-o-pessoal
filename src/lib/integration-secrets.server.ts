@@ -8,6 +8,7 @@ export type IntegrationProvider =
   | "google"
   | "stripe"
   | "whatsapp_meta"
+  | "ai_gemini"
   | "ai_openrouter"
   | "ai_openai"
   | "ai_anthropic";
@@ -39,6 +40,7 @@ export const INTEGRATION_FIELDS: Record<
   // IA com chave própria (um único provedor ativo por vez em ai_provider_config).
   // OpenRouter gratuito é o padrão; OPENROUTER_API_KEY na Vercel é fallback
   // do campo salvo no Master.
+  ai_gemini: [{ field: "api_key", env: "GEMINI_API_KEY", secret: true }],
   ai_openrouter: [{ field: "api_key", env: "OPENROUTER_API_KEY", secret: true }],
   ai_openai: [{ field: "api_key", env: "MARCIA_BYOK_OPENAI_API_KEY", secret: true }],
   ai_anthropic: [{ field: "api_key", env: "MARCIA_BYOK_ANTHROPIC_API_KEY", secret: true }],
