@@ -39,6 +39,9 @@ export async function marciaAiChat(
 
   const providerCfg = await getAiProviderConfig();
   const mode = normalizeAiMode(providerCfg?.mode);
+  if (mode === "gemini") {
+    throw new Error("Gemini simples: este recurso ainda não suporta o envio de contexto ou anexos. Use comandos financeiros simples quando disponíveis.");
+  }
   if (mode !== "openrouter") {
     throw new Error(
       "O provedor de IA ativo não está validado ou está sem chave. Confira em Master → IA e créditos e tente novamente.",
