@@ -8,6 +8,9 @@ import {
   ArrowUpRight,
   CalendarClock,
   CreditCard,
+  Eye,
+  EyeOff,
+  Plus,
   Mic,
   PiggyBank,
   Scale,
@@ -59,6 +62,8 @@ export function FinanceOverview({
   banner?: ReactNode;
 }) {
   const { totals } = data;
+  const [privateMode, setPrivateMode] = useState(false);
+  const displayMoney = (value: number) => privateMode ? "R$ ••••" : money(value);
   const hasData = data.latest.length > 0 || data.upcoming.length > 0;
   return (
     <div className={`space-y-4 transition-opacity ${loading ? "opacity-60" : ""}`}>
@@ -87,29 +92,38 @@ export function FinanceOverview({
 
       {banner}
 
+      <div className="flex justify-end">
+        <Button type="button" variant="outline" size="sm" aria-pressed={privateMode} onClick={() => setPrivateMode((value) => !value)}>
+          {privateMode ? <EyeOff /> : <Eye />} {privateMode ? "Mostrar valores" : "Ocultar valores"}
+        </Button>
+      </div>
+
       <section
-        className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5"
+        className="grid grid-cols-2 gap-2.5 xl:grid-cols-4"
         aria-label="Indicadores"
       >
+        <div className="col-span-2 xl:col-span-4">
         <Metric
+          featured
           icon={Scale}
           label="Saldo disponível"
-          value={money(totals.availableCents)}
+          value={displayMoney(totals.availableCents)}
           helper={
             <span className="block space-y-0.5 leading-tight">
-              <span className="block">Saldo anterior: {money(totals.openingBalanceCents)}</span>
-              <span className="block">Movimento em conta: {money(totals.netCents)}</span>
+              <span className="block">Saldo anterior: {displayMoney(totals.openingBalanceCents)}</span>
+              <span className="block">Movimento em conta: {displayMoney(totals.netCents)}</span>
             </span>
           }
           tone={totals.availableCents >= 0 ? "cyan" : "amber"}
         />
+        </div>
         <Metric
           icon={ArrowDownLeft}
           label="Entrou"
-          value={money(totals.receivedCents)}
+          value={displayMoney(totals.receivedCents)}
           helper={
             totals.pendingIncomeCents
-              ? `+ ${money(totals.pendingIncomeCents)} a receber`
+              ? `+ ${displayMoney(totals.pendingIncomeCents)} a receber`
               : "recebimentos confirmados"
           }
           tone="emerald"
@@ -117,10 +131,10 @@ export function FinanceOverview({
         <Metric
           icon={ArrowUpRight}
           label="Saiu da conta"
-          value={money(totals.spentCents)}
+          value={displayMoney(totals.spentCents)}
           helper={
             totals.pendingExpenseCents
-              ? `+ ${money(totals.pendingExpenseCents)} a pagar`
+              ? `+ ${displayMoney(totals.pendingExpenseCents)} a pagar`
               : "pagamentos confirmados"
           }
           tone="rose"
@@ -132,20 +146,42 @@ export function FinanceOverview({
         >
           <Metric
             icon={CreditCard}
-            label="Cartão · em aberto"
-            value={money(totals.cardPendingCents)}
-            helper={`gastos neste período: ${money(totals.cardExpenseCents)} · ver detalhes`}
+            label="Cartão · total em aberto"
+            value={displayMoney(totals.cardPendingCents)}
+            helper={`gastos neste período: ${displayMoney(totals.cardExpenseCents)} · ver detalhes`}
             tone="violet"
           />
         </Link>
         <Metric
           icon={PiggyBank}
           label="Sobra prevista"
-          value={money(totals.leftoverCents)}
-          helper={totals.leftoverCents >= 0 ? "após contas do período" : "faltará no período"}
+          value={displayMoney(totals.leftoverCents)}
+          helper="Inclui contas pendentes do período; não desconta cartão em aberto"
           tone={totals.leftoverCents >= 0 ? "cyan" : "amber"}
         />
       </section>
+
+      <nav aria-label="Atalhos financeiros" className="grid grid-cols-3 gap-2">
+        <Button asChild variant="outline" className="h-auto flex-col gap-1 whitespace-normal rounded-xl py-3 text-xs">
+          <Link to={links.transactions}><Plus /> Lançamentos</Link>
+        </Button>
+        <Button asChild variant="outline" className="h-auto flex-col gap-1 whitespace-normal rounded-xl py-3 text-xs">
+          <Link to={links.card}><CreditCard /> Cartões</Link>
+        </Button>
+        <Button asChild variant="outline" className="h-auto flex-col gap-1 whitespace-normal rounded-xl py-3 text-xs">
+          <Link to={links.chat}><Mic /> Assistente</Link>
+        </Button>
+      </nav>
+
+      {privateMode ? (
+        <section className="rounded-2xl border border-border bg-card p-5 text-center text-sm text-muted-foreground">
+          <EyeOff className="mx-auto mb-2 size-5" />
+          Gráficos, análise e movimentações ocultos neste painel.
+        </section>
+      ) : (
+      <>
+      <FinancialRadar data={data} />
+      <FinancialAlerts data={data} links={links} />
 
       <section className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,.6fr)]">
         <Evolution data={data} links={links} />
@@ -175,7 +211,92 @@ export function FinanceOverview({
       ) : (
         <FirstMove links={links} assistantName={assistantName} />
       )}
+      </>
+      )}
     </div>
+  );
+}
+
+
+/** Indicador educativo, baseado exclusivamente nos lançamentos do período. */
+function FinancialRadar({ data }: { data: FinanceOverviewData }) {
+  const t = data.totals;
+  const hasActivity = t.receivedCents > 0 || t.spentCents > 0 ||
+    t.pendingIncomeCents > 0 || t.pendingExpenseCents > 0 || t.cardPendingCents > 0;
+  const cash = t.availableCents;
+  const obligations = t.cardPendingCents + t.pendingExpenseCents;
+  const cashScore = cash >= 0 ? 30 : 0;
+  const flowScore = t.receivedCents > 0
+    ? Math.round(40 * Math.max(0, 1 - t.spentCents / t.receivedCents))
+    : 0;
+  const coverageScore = obligations > 0
+    ? Math.round(30 * Math.min(1, Math.max(0, cash / obligations)))
+    : 30;
+  const score = cashScore + flowScore + coverageScore;
+  const label = score >= 75 ? "Favorável" : score >= 45 ? "Atenção" : "Requer cuidado";
+  return (
+    <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
+      <h2 className="font-display text-base font-black">Radar financeiro</h2>
+      <p className="text-xs text-muted-foreground">Indicador educativo · não é score de crédito</p>
+      {!hasActivity ? (
+        <p className="mt-3 text-sm text-muted-foreground">Registre movimentações para receber sua análise.</p>
+      ) : (
+        <>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <strong className="font-display text-3xl font-black tabular-nums">{score}<span className="text-sm text-muted-foreground">/100</span></strong>
+            <span className={`text-sm font-bold ${score >= 75 ? "text-emerald-600 dark:text-emerald-400" : score >= 45 ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"}`}>{label}</span>
+          </div>
+          <progress className="mt-2 h-2 w-full accent-[color:var(--brand)]" value={score} max={100} aria-label="Pontuação financeira" />
+          <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+            <li>{cash < 0 ? "Saldo disponível negativo." : "Saldo disponível não negativo."}</li>
+            <li>{t.spentCents > t.receivedCents ? "Saídas superam entradas confirmadas." : "Saídas não superam entradas confirmadas."}</li>
+            <li>{obligations > Math.max(0, cash) ? "Saldo insuficiente para quitar todos os cartões em aberto e contas pendentes do período de uma vez." : "Saldo cobre os compromissos considerados."}</li>
+          </ul>
+          <details className="mt-3 text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-semibold">Como calculamos</summary>
+            <p className="mt-1">Saldo não negativo: {cashScore}/30. Margem de entradas após saídas: {flowScore}/40. Cobertura de cartões em aberto e contas pendentes: {coverageScore}/30. Sem entradas confirmadas, a margem recebe zero. Não considera patrimônio, renda futura ou histórico de crédito.</p>
+          </details>
+        </>
+      )}
+    </section>
+  );
+}
+
+
+function FinancialAlerts({ data, links }: { data: FinanceOverviewData; links: FinanceLinks }) {
+  const t = data.totals;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+  const overdue = data.upcoming.filter(item => item.type === "despesa" && (item.status === "atrasado" || item.dueDate < today));
+  const dueSoon = data.upcoming.filter(item => item.type === "despesa" && item.status !== "atrasado" && item.dueDate >= today);
+  const alerts: Array<{ title: string; body: string; urgent: boolean; to: FinanceLinks[keyof FinanceLinks] }> = [];
+  if (t.availableCents < 0) alerts.push({ title: "Saldo negativo", body: "Seu saldo no período está negativo em " + money(-t.availableCents) + ".", urgent: true, to: links.transactions });
+  if (overdue.length) alerts.push({ title: "Contas vencidas", body: "Há despesas vencidas na lista de próximos compromissos. Confira o calendário.", urgent: true, to: links.planner });
+  if (t.leftoverCents < 0) alerts.push({ title: "Previsão de saldo negativo", body: "As entradas e saídas previstas indicam falta de " + money(-t.leftoverCents) + ", sem descontar cartões em aberto.", urgent: true, to: links.planner });
+  if (t.spentCents > t.receivedCents) alerts.push({ title: "Saídas acima das entradas", body: "Diferença de " + money(t.spentCents - t.receivedCents) + " no período.", urgent: false, to: links.transactions });
+  if (t.cardPendingCents > 0 && t.cardPendingCents > Math.max(0, t.availableCents)) alerts.push({ title: "Atenção aos cartões", body: "O saldo não cobre todos os cartões em aberto de uma vez. Confira os vencimentos.", urgent: false, to: links.card });
+  if (dueSoon.length) alerts.push({ title: "Próximos vencimentos", body: "Há contas a vencer na lista de próximos 14 dias. Confira as datas.", urgent: false, to: links.planner });
+  return (
+    <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]" aria-label="Alertas financeiros">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-display text-base font-black">Central de alertas</h2>
+        <span className="text-xs text-muted-foreground">{alerts.length} alerta(s)</span>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">Análise automática dos dados disponíveis no painel.</p>
+      {alerts.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Nenhum alerta identificado nos dados exibidos.</p> : (
+        <div className="mt-3 space-y-2">
+          {alerts.map(alert => (
+            <Link key={alert.title} to={alert.to} className="flex items-start gap-3 rounded-xl border border-border p-3 hover:bg-muted/50">
+              <CalendarClock className={`mt-0.5 size-4 shrink-0 ${alert.urgent ? "text-rose-600 dark:text-rose-400" : "text-amber-600 dark:text-amber-400"}`} />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold">{alert.title}</div>
+                <p className="mt-1 text-xs text-muted-foreground">{alert.body}</p>
+              </div>
+              <ArrowRight className="mt-1 size-4 shrink-0 text-muted-foreground" />
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -194,22 +315,24 @@ function Metric({
   value,
   helper,
   tone,
+  featured = false,
 }: {
   icon: any;
   label: string;
   value: string;
   helper: ReactNode;
   tone: keyof typeof TONES;
+  featured?: boolean;
 }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-3.5 shadow-[var(--shadow-card)]">
+    <div className={`h-full min-w-0 rounded-2xl border p-3.5 shadow-[var(--shadow-card)] ${featured ? "border-[color:var(--brand-soft-strong)] bg-[color:var(--brand-soft)] p-5" : "border-border bg-card"}`}>
       <div className="flex items-center gap-2">
         <span className={`grid size-7 place-items-center rounded-lg ${TONES[tone]}`}>
           <Icon className="size-3.5" />
         </span>
         <span className="text-[11px] font-bold text-muted-foreground">{label}</span>
       </div>
-      <div className="mt-2 truncate font-display text-lg font-black tracking-[-.03em] sm:text-xl">
+      <div className={`mt-2 break-words font-display font-black tabular-nums tracking-[-.03em] ${featured ? "text-3xl sm:text-4xl" : "text-lg sm:text-xl"}`}>
         {value}
       </div>
       <div className="mt-0.5 text-[10px] text-muted-foreground">{helper}</div>
@@ -243,7 +366,7 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
         </div>
         <Link
           to={links.transactions}
-          className="text-xs font-extrabold text-[color:var(--brand-text)]"
+          className="shrink-0 whitespace-nowrap text-xs font-extrabold text-[color:var(--brand-text)]"
         >
           Ver extrato →
         </Link>
@@ -270,20 +393,22 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
               dataKey="label"
               tickLine={false}
               axisLine={false}
-              fontSize={10}
+              fontSize={11}
+              tick={{ fill: "var(--muted-foreground)" }}
               interval={interval}
             />
             <YAxis
               tickLine={false}
               axisLine={false}
-              fontSize={10}
+              fontSize={11}
+              tick={{ fill: "var(--muted-foreground)" }}
               tickFormatter={(value) =>
                 Math.abs(value) >= 1000 ? `${Math.round(value / 1000)}k` : String(Math.round(value))
               }
             />
             <Tooltip formatter={(value: any) => money(Number(value) * 100)} />
             <Area
-              type="monotone"
+              type="linear"
               dataKey="entradas"
               name="Entrou"
               stroke="#10B981"
@@ -291,7 +416,7 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
               fill="url(#ovIncome)"
             />
             <Area
-              type="monotone"
+              type="linear"
               dataKey="saidas"
               name="Saiu da conta"
               stroke="#F43F5E"
@@ -299,7 +424,7 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
               fill="url(#ovExpense)"
             />
             <Area
-              type="monotone"
+              type="linear"
               dataKey="cartao"
               name="Gasto no cartão"
               stroke="#8B5CF6"
@@ -307,7 +432,7 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
               fill="url(#ovCard)"
             />
             <Area
-              type="monotone"
+              type="linear"
               dataKey="saldo"
               name="Saldo acumulado"
               stroke="var(--brand)"
