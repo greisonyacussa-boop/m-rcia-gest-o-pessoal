@@ -24,6 +24,7 @@ async function adminDb() {
 type Mode = AiMode;
 
 const INTEGRATION_BY_MODE = {
+  gemini: "ai_gemini",
   openrouter: "ai_openrouter",
   openai: "ai_openai",
   anthropic: "ai_anthropic",
@@ -37,6 +38,11 @@ async function probeAiProvider(provider: Mode, providedKey?: string) {
   }
   if (!key) throw new Error("Nenhuma chave salva para este provedor.");
 
+  if (provider === "gemini") {
+    const { probeGemini } = await import("./ai-provider.server");
+    await probeGemini(key);
+    return;
+  }
   if (provider === "openrouter") {
     // GET /api/v1/key valida sem consumir uma das 50 chamadas gratuitas/dia.
     const { validateOpenRouterKey } = await import("./ai-provider.server");
@@ -62,11 +68,12 @@ export const getAiOverview = createServerFn({ method: "POST" })
     const { AI_MODEL_OPTIONS } = await import("./ai-provider.server");
     const { describeIntegration } = await import("./integration-secrets.server");
     const since = new Date(Date.now() - data.days * 86400_000).toISOString();
-    const [config, openrouter, openai, anthropic, ledger, companies] = await Promise.all([
+    const [config, openrouter, openai, anthropic, gemini, ledger, companies] = await Promise.all([
       db.from("ai_provider_config").select("*").eq("id", true).maybeSingle(),
       describeIntegration("ai_openrouter"),
       describeIntegration("ai_openai"),
       describeIntegration("ai_anthropic"),
+      describeIntegration("ai_gemini"),
       db
         .from("credit_ledger")
         .select("company_id,delta,motivo,created_at")
@@ -131,7 +138,7 @@ export const getAiOverview = createServerFn({ method: "POST" })
         lastError: cfg.last_error ?? null,
       },
       models: AI_MODEL_OPTIONS,
-      byok: { openrouter: mask(openrouter), openai: mask(openai), anthropic: mask(anthropic) },
+      byok: { gemini: mask(gemini), openrouter: mask(openrouter), openai: mask(openai), anthropic: mask(anthropic) },
       metrics: {
         days: data.days,
         aiActions: consumed.length,
@@ -156,7 +163,7 @@ export const getAiOverview = createServerFn({ method: "POST" })
 export const saveAiMode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { mode: Mode; model?: string | null; optimized: boolean }) => {
-    if (!["openrouter", "openai", "anthropic"].includes(data?.mode))
+    if (!["gemini", "openrouter", "openai", "anthropic"].includes(data?.mode))
       throw new Error("Modo inválido.");
     return {
       mode: data.mode,
@@ -185,6 +192,7 @@ export const saveAiMode = createServerFn({ method: "POST" })
         throw new Error(`Não foi possível ativar automaticamente: ${message}`);
       }
     }
+    if (data.mode === "gemini") throw new Error("Ativação indisponível até concluir a proteção de dados financeiros.");
     const testOk = true;
     const model =
       data.mode === "openrouter"
@@ -209,7 +217,7 @@ export const saveAiMode = createServerFn({ method: "POST" })
 export const saveByokKey = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { provider: Mode; apiKey: string }) => {
-    if (!["openrouter", "openai", "anthropic"].includes(data?.provider))
+    if (!["gemini", "openrouter", "openai", "anthropic"].includes(data?.provider))
       throw new Error("Provedor inválido.");
     const apiKey = String(data?.apiKey || "").trim();
     if (apiKey.length < 20 || apiKey.length > 300 || /\s/.test(apiKey))
@@ -238,7 +246,7 @@ export const saveByokKey = createServerFn({ method: "POST" })
 export const deleteByokKey = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { provider: Mode }) => {
-    if (!["openrouter", "openai", "anthropic"].includes(data?.provider))
+    if (!["gemini", "openrouter", "openai", "anthropic"].includes(data?.provider))
       throw new Error("Provedor inválido.");
     return { provider: data.provider };
   })
@@ -260,7 +268,7 @@ export const deleteByokKey = createServerFn({ method: "POST" })
 export const testAiProvider = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { provider: Mode }) => {
-    if (!["openrouter", "openai", "anthropic"].includes(data?.provider))
+    if (!["gemini", "openrouter", "openai", "anthropic"].includes(data?.provider))
       throw new Error("Provedor inválido.");
     return { provider: data.provider };
   })
