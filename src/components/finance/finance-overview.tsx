@@ -8,6 +8,9 @@ import {
   ArrowUpRight,
   CalendarClock,
   CreditCard,
+  Eye,
+  EyeOff,
+  Plus,
   Mic,
   PiggyBank,
   Scale,
@@ -59,6 +62,8 @@ export function FinanceOverview({
   banner?: ReactNode;
 }) {
   const { totals } = data;
+  const [privateMode, setPrivateMode] = useState(false);
+  const displayMoney = (value: number) => privateMode ? "R$ ••••" : money(value);
   const hasData = data.latest.length > 0 || data.upcoming.length > 0;
   return (
     <div className={`space-y-4 transition-opacity ${loading ? "opacity-60" : ""}`}>
@@ -87,6 +92,12 @@ export function FinanceOverview({
 
       {banner}
 
+      <div className="flex justify-end">
+        <Button type="button" variant="outline" size="sm" aria-pressed={privateMode} onClick={() => setPrivateMode((value) => !value)}>
+          {privateMode ? <EyeOff /> : <Eye />} {privateMode ? "Mostrar valores" : "Ocultar valores"}
+        </Button>
+      </div>
+
       <section
         className="grid grid-cols-2 gap-2.5 xl:grid-cols-4"
         aria-label="Indicadores"
@@ -96,11 +107,11 @@ export function FinanceOverview({
           featured
           icon={Scale}
           label="Saldo disponível"
-          value={money(totals.availableCents)}
+          value={displayMoney(totals.availableCents)}
           helper={
             <span className="block space-y-0.5 leading-tight">
-              <span className="block">Saldo anterior: {money(totals.openingBalanceCents)}</span>
-              <span className="block">Movimento em conta: {money(totals.netCents)}</span>
+              <span className="block">Saldo anterior: {displayMoney(totals.openingBalanceCents)}</span>
+              <span className="block">Movimento em conta: {displayMoney(totals.netCents)}</span>
             </span>
           }
           tone={totals.availableCents >= 0 ? "cyan" : "amber"}
@@ -109,10 +120,10 @@ export function FinanceOverview({
         <Metric
           icon={ArrowDownLeft}
           label="Entrou"
-          value={money(totals.receivedCents)}
+          value={displayMoney(totals.receivedCents)}
           helper={
             totals.pendingIncomeCents
-              ? `+ ${money(totals.pendingIncomeCents)} a receber`
+              ? `+ ${displayMoney(totals.pendingIncomeCents)} a receber`
               : "recebimentos confirmados"
           }
           tone="emerald"
@@ -120,10 +131,10 @@ export function FinanceOverview({
         <Metric
           icon={ArrowUpRight}
           label="Saiu da conta"
-          value={money(totals.spentCents)}
+          value={displayMoney(totals.spentCents)}
           helper={
             totals.pendingExpenseCents
-              ? `+ ${money(totals.pendingExpenseCents)} a pagar`
+              ? `+ ${displayMoney(totals.pendingExpenseCents)} a pagar`
               : "pagamentos confirmados"
           }
           tone="rose"
@@ -136,20 +147,39 @@ export function FinanceOverview({
           <Metric
             icon={CreditCard}
             label="Cartão · total em aberto"
-            value={money(totals.cardPendingCents)}
-            helper={`gastos neste período: ${money(totals.cardExpenseCents)} · ver detalhes`}
+            value={displayMoney(totals.cardPendingCents)}
+            helper={`gastos neste período: ${displayMoney(totals.cardExpenseCents)} · ver detalhes`}
             tone="violet"
           />
         </Link>
         <Metric
           icon={PiggyBank}
           label="Sobra prevista"
-          value={money(totals.leftoverCents)}
+          value={displayMoney(totals.leftoverCents)}
           helper="Inclui contas pendentes do período; não desconta cartão em aberto"
           tone={totals.leftoverCents >= 0 ? "cyan" : "amber"}
         />
       </section>
 
+      <nav aria-label="Atalhos financeiros" className="grid grid-cols-3 gap-2">
+        <Button asChild variant="outline" className="h-auto flex-col gap-1 whitespace-normal rounded-xl py-3 text-xs">
+          <Link to={links.transactions}><Plus /> Lançamentos</Link>
+        </Button>
+        <Button asChild variant="outline" className="h-auto flex-col gap-1 whitespace-normal rounded-xl py-3 text-xs">
+          <Link to={links.card}><CreditCard /> Cartões</Link>
+        </Button>
+        <Button asChild variant="outline" className="h-auto flex-col gap-1 whitespace-normal rounded-xl py-3 text-xs">
+          <Link to={links.chat}><Mic /> Assistente</Link>
+        </Button>
+      </nav>
+
+      {privateMode ? (
+        <section className="rounded-2xl border border-border bg-card p-5 text-center text-sm text-muted-foreground">
+          <EyeOff className="mx-auto mb-2 size-5" />
+          Gráficos, análise e movimentações ocultos neste painel.
+        </section>
+      ) : (
+      <>
       <section className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,.6fr)]">
         <Evolution data={data} links={links} />
         <Categories data={data} />
@@ -177,6 +207,8 @@ export function FinanceOverview({
         </section>
       ) : (
         <FirstMove links={links} assistantName={assistantName} />
+      )}
+      </>
       )}
     </div>
   );
