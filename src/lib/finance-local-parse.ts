@@ -4,8 +4,9 @@
  *
  * A IA gratuita (openrouter/free) pode demorar dezenas de segundos até para
  * uma frase simples, e cada chamada consome a cota diária. Quando a frase é
- * inequívoca — um único valor, verbo claro de gasto/receita, sem parcela,
- * conta a pagar, orçamento, meta ou consulta — o rascunho é montado aqui,
+ * inequívoca — um único valor, verbo claro de gasto/receita ou shorthand
+ * de despesa ("20 escola", "20 reais escola pix"), sem parcela, conta a
+ * pagar, orçamento, meta ou consulta — o rascunho é montado aqui,
  * sem chamar a IA e sem consumir crédito. Qualquer ambiguidade devolve
  * `null` e o fluxo segue para a IA como antes.
  *
@@ -56,10 +57,11 @@ const CATEGORY_HINTS: Array<[RegExp, string]> = [
   [/\b(farmacia|remedio|medico|dentista|exame|plano de saude)\b/, "saude"],
   [/\b(cinema|show|jogo|streaming|netflix|spotify)\b/, "lazer"],
   [/\b(roupa|calcado|tenis|camisa|vestido)\b/, "vestuario"],
+  [/\b(escola|curso|faculdade|livro|material escolar)\b/, "educacao"],
   [/\b(salario|pagamento do trabalho)\b/, "salario"],
 ];
 
-function parseAmountCents(text: string): number | null {
+function parseAmountCents(text: string, allowSmall = false): number | null {
   // Remove expressões de data para o dia não virar valor.
   const withoutDates = text
     .replace(/\bdia\s+\d{1,2}\b/g, " ")
@@ -73,7 +75,7 @@ function parseAmountCents(text: string): number | null {
     // ("comprei 2 camisas"); exige R$, "reais/conto" ou valor >= 5 com verbo.
     const raw = m[0];
     const value = Number(m[1].replace(/\./g, "").replace(",", "."));
-    return /r\$|reais|conto|pila/.test(raw) || value >= 5;
+    return allowSmall || /r\$|reais|conto|pila/.test(raw) || value >= 5;
   });
   if (matches.length !== 1) return null;
   const value = Number(matches[0][1].replace(/\./g, "").replace(",", "."));
@@ -105,12 +107,64 @@ function parseDate(text: string, todayIso: string): string | null {
   return null;
 }
 
+// Shorthand sem verbo, jeito natural de lançar no chat: valor primeiro e
+// descrição curta depois ("20 escola", "20 reais escola pix.",
+// "1226 mercado dia 15 cartão"). Só despesa: sem verbo, receita seria
+// adivinhação. Qualquer sinal de consulta, futuro, parcela ou transferência
+// devolve false e a frase segue para a IA.
+const SHORTHAND_REJECT =
+  /\?|\b(quanto|qual|quais|quando|como|onde|quem|cade|amanha|semana que vem|mes que vem|vou|preciso|quero|transferir|transferi|transferencia|salario)\b/;
+
+const PAYMENT_WORD =
+  "(?:pix|cartao|dinheiro|boleto|credito|debito|transferencia)";
+
+function isExpenseShorthand(text: string): boolean {
+  if (SHORTHAND_REJECT.test(text)) return false;
+  // Valor ancorado no início; o resto é descrição + data/pagamento opcionais.
+  const match = text.match(
+    /^(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(?:\s*(?:reais|conto|contos|pila|pilas))?\s+(.+)$/,
+  );
+  if (!match) return false;
+  const value = Number(match[1].replace(/\./g, "").replace(",", "."));
+  if (!Number.isFinite(value) || value <= 0 || value > 1_000_000) return false;
+
+  let rest = match[2].replace(/[.!]+$/g, "").trim();
+  // Forma de pagamento só no fim (com ou sem preposição): "escola pix",
+  // "mercado no cartão". Pagamento no meio é ambíguo.
+  rest = rest.replace(
+    new RegExp(`\\s+(?:(?:no|na|pelo|pela|via|com|em)\\s+)?${PAYMENT_WORD}$`),
+    "",
+  );
+  // Data opcional em qualquer posição depois da descrição.
+  rest = rest
+    .replace(/\bdia\s+\d{1,2}\b/g, " ")
+    .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, " ")
+    .replace(/\b(hoje|ontem|anteontem)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  // Sobrou outro número? Não é shorthand simples ("20 escola 2 filhos").
+  if (/\d/.test(rest)) return false;
+  // Descrição precisa existir e não ser só pagamento/data/preposição.
+  const words = rest.split(" ").filter(Boolean);
+  const meaningful = words.filter(
+    (word) =>
+      word.length >= 3 &&
+      !new RegExp(`^${PAYMENT_WORD}$`).test(word) &&
+      !/^(reais|conto|contos|pila|pilas)$/.test(word),
+  );
+  if (meaningful.length === 0) return false;
+  // Descrição curta: frase longa sem verbo é conversa, não lançamento.
+  if (words.length > 6) return false;
+  return true;
+}
+
 function summaryFrom(message: string, fallback: string): string {
   const cleaned = message
     .replace(/(?:r\$\s*)?\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?/g, " ")
     .replace(/\b(gastei|paguei|comprei|recebi|ganhei|entrou|caiu|vendi|faturei|desembolsei)\b/gi, " ")
     .replace(/\b(dia\s+\d{1,2}|hoje|ontem|anteontem)\b/gi, " ")
     .replace(/\b(no|na|pelo|pela|via|com|de|do|da|em)\s+(cartao|cartão|pix|dinheiro|boleto|transferencia|transferência|credito|crédito|debito|débito)\b/gi, " ")
+    .replace(/\s+(cartao|cartão|pix|dinheiro|boleto|credito|crédito|debito|débito)\s*[.!]*$/gi, " ")
     .replace(/\b(reais|conto|contos)\b/gi, " ")
     .replace(/\s+/g, " ")
     .replace(/^[\s,.-]+|[\s,.-]+$/g, "")
@@ -127,10 +181,15 @@ export function parseSimpleFinanceCommand(
   const text = fold(String(message || "").trim());
   if (text.length < 5 || text.length > 200) return null;
   if (AI_ONLY.test(text)) return null;
-  const isExpense = EXPENSE_VERB.test(text);
+  const hasExpenseVerb = EXPENSE_VERB.test(text);
   const isIncome = INCOME_VERB.test(text);
-  if (isExpense === isIncome) return null; // nenhum ou os dois: ambíguo
-  const amountCents = parseAmountCents(text);
+  if (hasExpenseVerb && isIncome) return null; // os dois: ambíguo
+  // Sem verbo, só shorthand inequívoco de despesa ("20 escola").
+  const shorthand = !hasExpenseVerb && !isIncome && isExpenseShorthand(text);
+  const isExpense = hasExpenseVerb || shorthand;
+  if (!isExpense && !isIncome) return null;
+  // No shorthand o valor ancorado já é o contexto monetário ("3 cafe").
+  const amountCents = parseAmountCents(text, shorthand);
   if (!amountCents) return null;
 
   const type = isIncome ? "receita" : "despesa";
