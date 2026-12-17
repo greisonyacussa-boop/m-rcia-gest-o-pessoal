@@ -183,6 +183,7 @@ export function FinanceOverview({
         </section>
       ) : (
       <>
+      <FinanceReport data={data} />
       <FinancialSummary data={data} links={links} assistantName={assistantName} />
       <FinancialForecast data={data} />
       <FinancialRadar data={data} />
@@ -224,6 +225,69 @@ export function FinanceOverview({
 
 
 /** Indicador educativo, baseado exclusivamente nos lançamentos do período. */
+function FinanceReport({ data }: { data: FinanceOverviewData }) {
+  const t = data.totals;
+  const summary: [string, number][] = [
+    ["Saldo anterior", t.openingBalanceCents], ["Receitas recebidas", t.receivedCents],
+    ["Despesas pagas", t.spentCents], ["Saldo disponível", t.availableCents],
+    ["Receitas pendentes", t.pendingIncomeCents], ["Despesas pendentes", t.pendingExpenseCents],
+    ["Cartão em aberto (total)", t.cardPendingCents], ["Gastos no cartão no período", t.cardExpenseCents],
+    ["Saldo previsto sem cartão em aberto", t.leftoverCents],
+  ];
+  const exportCsv = () => {
+    const safe = (value: string) => '"' + (/^[\s]*[=+@-]/.test(value) ? "'" + value : value).replace(/"/g, '""') + '"';
+    const rows = [
+      ["Relatório MárciA", data.period.from + " a " + data.period.to],
+      ["Indicador", "Valor (R$)"],
+      ...summary.map(([name, amount]) => [safe(name), (amount / 100).toFixed(2).replace(".", ",")]),
+      ["Categoria", "Gastos (R$)"],
+      ...data.categories.map(item => [safe(item.name), (item.amountCents / 100).toFixed(2).replace(".", ",")]),
+    ];
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + rows.map(row => row.join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "marcia-relatorio-" + data.period.from + "-" + data.period.to + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const printReport = () => {
+    const win = window.open("", "_blank");
+    if (!win) { window.alert("Permita abrir uma nova janela para imprimir o relatório."); return; }
+    win.opener = null;
+    const doc = win.document;
+    doc.title = "MárciA - Relatório financeiro";
+    const style = doc.createElement("style");
+    style.textContent = "body{font:14px system-ui;color:#20202a;margin:32px}h1{color:#7133d3}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left}td:last-child{text-align:right}tr{break-inside:avoid}@page{margin:15mm}";
+    doc.head.appendChild(style);
+    const add = (tag: string, value: string) => { const el = doc.createElement(tag); el.textContent = value; doc.body.appendChild(el); };
+    const table = (items: [string, number][]) => {
+      const el = doc.createElement("table");
+      for (const [name, amount] of items) {
+        const row = el.insertRow();
+        row.insertCell().textContent = name;
+        row.insertCell().textContent = money(amount);
+      }
+      doc.body.appendChild(el);
+    };
+    add("h1", "MárciA | Relatório financeiro");
+    add("p", data.period.from + " a " + data.period.to);
+    add("h2", "Resumo financeiro"); table(summary);
+    add("h2", "Gastos por categoria"); table(data.categories.map(item => [item.name, item.amountCents]));
+    add("p", "O saldo previsto não desconta o cartão em aberto. Relatório baseado nos lançamentos cadastrados.");
+    win.focus(); win.print();
+  };
+  return <section className="rounded-2xl border border-border bg-card p-4">
+    <h2 className="font-display text-base font-black">Relatório financeiro</h2>
+    <p className="mt-1 text-xs text-muted-foreground">Resumo e categorias do período selecionado</p>
+    <div className="mt-3 grid grid-cols-2 gap-2">
+      <Button type="button" variant="outline" onClick={printReport}>Salvar PDF</Button>
+      <Button type="button" variant="outline" onClick={exportCsv}>Excel (CSV)</Button>
+    </div>
+  </section>;
+}
+
 function FinancialSummary({ data, links, assistantName }: { data: FinanceOverviewData; links: FinanceLinks; assistantName: string }) {
   const t = data.totals;
   const largest = [...data.categories].filter(item => item.amountCents > 0).sort((a, b) => b.amountCents - a.amountCents)[0];
