@@ -1,63 +1,39 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  getFinanceDashboard,
-  type FinanceDashboardSnapshot,
-} from "@/lib/finance-dashboard.functions";
+import { getFinanceDashboard } from "@/lib/finance-dashboard.functions";
 
 export function useFinanceDashboard(
   companyId?: string | null,
   period?: { from: string; to: string } | null,
+  scope?: string,
 ) {
   const getDashboard = useServerFn(getFinanceDashboard);
-  const [data, setData] = useState<FinanceDashboardSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const requestSequence = useRef(0);
+  const client = useQueryClient();
   const from = period?.from ?? null;
   const to = period?.to ?? null;
-
+  const query = useQuery({
+    queryKey: ["finance-dashboard", scope, companyId, from, to],
+    enabled: Boolean(companyId && scope),
+    queryFn: () => getDashboard({ data: { companyId: companyId!, from, to } }),
+    staleTime: 30_000,
+    gcTime: 300_000,
+    refetchOnWindowFocus: "always",
+    refetchOnMount: "always",
+    retry: false,
+  });
   const refresh = useCallback(async () => {
-    const requestId = ++requestSequence.current;
-    if (!companyId) {
-      setData(null);
-      setError("");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      const next = await getDashboard({ data: { companyId, from, to } });
-      if (requestSequence.current === requestId) setData(next);
-    } catch (nextError: unknown) {
-      if (requestSequence.current === requestId) {
-        setError(
-          nextError instanceof Error
-            ? nextError.message
-            : "Não foi possível carregar seus dados financeiros.",
-        );
-      }
-    } finally {
-      if (requestSequence.current === requestId) setLoading(false);
-    }
-  }, [companyId, from, to, getDashboard]);
-
-  useEffect(() => {
-    void refresh();
-    return () => {
-      requestSequence.current += 1;
-    };
-  }, [refresh]);
-
+    await client.invalidateQueries({ queryKey: ["finance-dashboard", scope, companyId] });
+  }, [client, scope, companyId]);
   useEffect(() => {
     const onUpdate = () => void refresh();
     window.addEventListener("marcia:finance-updated", onUpdate);
-    return () => {
-      requestSequence.current += 1;
-      window.removeEventListener("marcia:finance-updated", onUpdate);
-    };
+    return () => window.removeEventListener("marcia:finance-updated", onUpdate);
   }, [refresh]);
-
-  return { data, loading, error, refresh };
+  return {
+    data: query.data ?? null,
+    loading: query.isFetching,
+    error: query.error instanceof Error ? query.error.message : query.error ? "Não foi possível carregar seus dados financeiros." : "",
+    refresh,
+  };
 }
