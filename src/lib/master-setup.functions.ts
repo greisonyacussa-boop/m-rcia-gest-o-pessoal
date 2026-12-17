@@ -184,7 +184,7 @@ export const getMasterSetupProgress = createServerFn({ method: "GET" })
         description: "Entenda créditos dos assinantes, o limite gratuito de IA e o provedor ativo.",
         ready: true,
         optional: true,
-        detail: "Muse Ember gratuito no OpenRouter é o padrão (50 chamadas/dia)",
+        detail: "OpenRouter Free gratuito no OpenRouter é o padrão (50 chamadas/dia)",
         to: "/master/ia-creditos",
         action: "Abrir IA e créditos",
       },
