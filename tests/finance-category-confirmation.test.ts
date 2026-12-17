@@ -71,6 +71,14 @@ describe("categoria incerta no rascunho da MárcIA", () => {
         CATEGORIES,
       ),
     ).toBe(false);
+    // ID existente com nome diferente do cadastro é chute inconsistente:
+    // pergunta em vez de aceitar em silêncio.
+    expect(
+      isFinanceCategoryUncertain(
+        { intent: "record_expense", type: "despesa", categoryId: "2", categoryName: "Mercado" },
+        CATEGORIES,
+      ),
+    ).toBe(true);
   });
 });
 

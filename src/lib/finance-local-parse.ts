@@ -227,20 +227,36 @@ export function parseSimpleFinanceCommand(
   if (!amountCents) return null;
 
   const type = isIncome ? "receita" : "despesa";
-  let category: LocalFinanceCategory | null = null;
+  // Categoria só é aplicada automaticamente com correspondência clara e
+  // inequívoca. Dois hints diferentes na frase ("mercado e farmácia"), um
+  // hint que casa com mais de uma categoria ("Mercado" e "Mercado Livre"),
+  // hint sem categoria correspondente na empresa ou descrição desconhecida
+  // deixam a categoria nula — e o chamador pergunta ao usuário em vez de
+  // chutar (categoryUncertain), sem consumir crédito de IA.
+  const candidates = new Map<string, LocalFinanceCategory>();
+  let unresolvedHint = false;
+  const hintWord = (name: string, hint: string) => fold(name).includes(hint);
   for (const [pattern, hint] of CATEGORY_HINTS) {
     if (!pattern.test(text)) continue;
-    category =
-      categories.find((row) => row.type === type && fold(row.name).includes(hint)) ?? null;
-    if (category) break;
+    const matches = categories.filter(
+      (row) => row.type === type && hintWord(row.name, hint),
+    );
+    if (matches.length === 0) unresolvedHint = true;
+    for (const match of matches) candidates.set(match.id, match);
   }
-  if (!category) {
-    // Categoria citada pelo nome exato na frase ("gastei 50 em transporte").
-    category =
-      categories.find(
-        (row) => row.type === type && fold(row.name).length >= 4 && text.includes(fold(row.name)),
-      ) ?? null;
+  // Categoria citada pelo nome na frase ("gastei 50 em transporte"), com
+  // fronteira de palavra: "casamento" não casa com a categoria "Casa".
+  for (const row of categories) {
+    if (row.type !== type) continue;
+    const name = fold(row.name).trim();
+    if (name.length < 4) continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`\\b${escaped}\\b`).test(text)) candidates.set(row.id, row);
   }
+  const category =
+    !unresolvedHint && candidates.size === 1
+      ? [...candidates.values()][0]
+      : null;
 
   return {
     intent: isIncome ? "record_income" : "record_expense",
