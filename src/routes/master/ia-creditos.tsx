@@ -18,8 +18,9 @@ export const Route = createFileRoute("/master/ia-creditos")({
 });
 
 type Overview = Awaited<ReturnType<typeof getAiOverview>>;
-type Mode = "openrouter" | "openai" | "anthropic";
+type Mode = "gemini" | "openrouter" | "openai" | "anthropic";
 const MODE_LABEL: Record<Mode, string> = {
+  gemini: "Google Gemini Flash (teste)",
   openrouter: "OpenRouter Free grátis (OpenRouter)",
   openai: "OpenAI (chave própria · pago)",
   anthropic: "Anthropic (chave própria · pago)",
@@ -156,7 +157,7 @@ function ProviderCard({ data, onChanged }: { data: Overview; onChanged: () => vo
         <Badge>Ativo: {MODE_LABEL[data.config.mode]}</Badge>
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
-        {(["openrouter", "openai", "anthropic"] as Mode[]).map((item) => {
+        {(["gemini", "openrouter", "openai", "anthropic"] as Mode[]).map((item) => {
           const byok = data.byok[item];
           return (
             <button
@@ -205,7 +206,7 @@ function ProviderCard({ data, onChanged }: { data: Overview; onChanged: () => vo
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
-          disabled={busy !== null}
+          disabled={busy !== null || mode === "gemini"}
           onClick={() => run("save", () => saveMode({ data: { mode, model, optimized } }))}
         >
           {busy === "save" && <Loader2 className="size-4 animate-spin" />} Ativar {MODE_LABEL[mode]}
@@ -250,7 +251,7 @@ function ByokForm({
           ? "OpenRouter (grátis)"
           : provider === "openai"
             ? "OpenAI"
-            : "Anthropic"}
+            : provider === "gemini" ? "Google Gemini" : "Anthropic"}
         {item.configured && <Badge variant="secondary">…{item.last4}</Badge>}
       </p>
       <div className="flex flex-wrap gap-2">
