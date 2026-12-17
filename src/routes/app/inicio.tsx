@@ -19,7 +19,7 @@ function MonthOverviewPage() {
   const branding = useBrand();
   const ctx = Route.useRouteContext();
   const [period, setPeriod] = useState<FinancePeriod>(() => resolveFinancePeriod("this_month"));
-  const { data, loading, error, refresh } = useFinanceDashboard(ctx.company?.id, period);
+  const { data, loading, error, refresh } = useFinanceDashboard(ctx.company?.id, period, `${ctx.impersonating ? "superadmin" : "subscriber"}:${ctx.user.id}`);
 
   if (!data) {
     if (loading || !error) return <LoadingBlocks count={6} />;
