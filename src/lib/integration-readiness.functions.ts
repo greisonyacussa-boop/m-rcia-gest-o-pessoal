@@ -340,7 +340,7 @@ export const getIntegrationReadiness = createServerFn({ method: "POST" })
       },
       {
         key: "ai",
-        label: "IA Muse Ember gratuita",
+        label: "IA OpenRouter Free gratuita",
         stage: aiStage,
         owner: aiStage === "tested" ? "sistema" : "aluno",
         summary: !aiReadable
