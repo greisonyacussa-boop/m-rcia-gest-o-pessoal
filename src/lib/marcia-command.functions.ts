@@ -646,7 +646,7 @@ Responda SOMENTE JSON válido e use null quando não souber:
         content: `CONTEXTO REAL:\n${JSON.stringify(compactContext)}\n\nRASCUNHO ANTERIOR:\n${JSON.stringify(params.previous)}\n\nNOVA MENSAGEM:\n${params.message}`,
       },
     ],
-    { model: DEFAULT_AI_MODEL },
+    { model: DEFAULT_AI_MODEL, json: true },
   );
   const normalized = normalizeDraft(extractJson(raw));
   const spokenSchedule = parseSpokenSchedule(params.message, params.previous);

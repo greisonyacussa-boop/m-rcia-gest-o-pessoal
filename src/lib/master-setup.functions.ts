@@ -184,7 +184,7 @@ export const getMasterSetupProgress = createServerFn({ method: "GET" })
         description: "Entenda créditos dos assinantes, o limite gratuito de IA e o provedor ativo.",
         ready: true,
         optional: true,
-        detail: "OpenRouter Free gratuito no OpenRouter é o padrão (50 chamadas/dia)",
+        detail: "Recomendado: Cloudflare Workers AI grátis (principal) + Groq grátis (reserva); OpenRouter Free continua disponível",
         to: "/master/ia-creditos",
         action: "Abrir IA e créditos",
       },

@@ -4,10 +4,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   DEFAULT_AI_MODEL,
-  isOpenRouterFreeModel,
+  isValidAiModelId,
   normalizeAiMode,
   type AiMode,
 } from "./ai-model-config";
+
+const AI_MODES: Mode[] = ["cloudflare", "groq", "openrouter", "openai", "anthropic"];
 
 async function assertSuperAdmin(supabase: any) {
   const { assertUserPasswordReady } = await import("./company-admin-access.server");
@@ -24,18 +26,24 @@ async function adminDb() {
 type Mode = AiMode;
 
 const INTEGRATION_BY_MODE = {
+  cloudflare: "ai_cloudflare",
+  groq: "ai_groq",
   openrouter: "ai_openrouter",
   openai: "ai_openai",
   anthropic: "ai_anthropic",
 } as const;
 
-async function probeAiProvider(provider: Mode, providedKey?: string) {
-  let key = String(providedKey || "").trim();
-  if (!key) {
-    const { resolveIntegration } = await import("./integration-secrets.server");
-    key = (await resolveIntegration(INTEGRATION_BY_MODE[provider])).api_key;
-  }
+async function probeAiProvider(
+  provider: Mode,
+  provided?: { apiKey?: string; accountId?: string; model?: string | null },
+) {
+  const { resolveIntegration } = await import("./integration-secrets.server");
+  const saved = await resolveIntegration(INTEGRATION_BY_MODE[provider]);
+  const key = String(provided?.apiKey || saved.api_key || "").trim();
+  const accountId = String(provided?.accountId || saved.account_id || "").trim();
   if (!key) throw new Error("Nenhuma chave salva para este provedor.");
+  if (provider === "cloudflare" && !accountId)
+    throw new Error("Informe o Account ID do Cloudflare.");
 
   if (provider === "openrouter") {
     // GET /api/v1/key valida sem consumir uma das 50 chamadas gratuitas/dia.
@@ -44,10 +52,15 @@ async function probeAiProvider(provider: Mode, providedKey?: string) {
     return;
   }
 
+  // Cloudflare/Groq/OpenAI/Anthropic: chamada mínima real (consome uma
+  // fração mínima da cota gratuita) valida credencial, conta e modelo.
   const probe = [{ role: "user" as const, content: "Responda apenas: ok" }];
-  const { openAiChat, anthropicChat, AI_MODEL_OPTIONS } = await import("./ai-provider.server");
-  const model = AI_MODEL_OPTIONS[provider][0].id;
-  if (provider === "openai") await openAiChat(key, model, probe);
+  const { openAiChat, anthropicChat, cloudflareChat, groqChat, AI_MODEL_OPTIONS, resolveConfiguredModel } =
+    await import("./ai-provider.server");
+  const model = resolveConfiguredModel(provider, provided?.model ?? AI_MODEL_OPTIONS[provider][0].id);
+  if (provider === "cloudflare") await cloudflareChat(accountId, key, model, probe);
+  else if (provider === "groq") await groqChat(key, model, probe);
+  else if (provider === "openai") await openAiChat(key, model, probe);
   else await anthropicChat(key, model, probe);
 }
 
@@ -59,11 +72,13 @@ export const getAiOverview = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     await assertSuperAdmin(context.supabase);
     const db = await adminDb();
-    const { AI_MODEL_OPTIONS } = await import("./ai-provider.server");
+    const { AI_MODEL_OPTIONS, resolveConfiguredModel } = await import("./ai-provider.server");
     const { describeIntegration } = await import("./integration-secrets.server");
     const since = new Date(Date.now() - data.days * 86400_000).toISOString();
-    const [config, openrouter, openai, anthropic, ledger, companies] = await Promise.all([
+    const [config, cloudflare, groq, openrouter, openai, anthropic, ledger, companies] = await Promise.all([
       db.from("ai_provider_config").select("*").eq("id", true).maybeSingle(),
+      describeIntegration("ai_cloudflare"),
+      describeIntegration("ai_groq"),
       describeIntegration("ai_openrouter"),
       describeIntegration("ai_openai"),
       describeIntegration("ai_anthropic"),
@@ -106,18 +121,11 @@ export const getAiOverview = createServerFn({ method: "POST" })
     const cfg = {
       ...rawCfg,
       mode: cfgMode,
-      model:
-        cfgMode === "openrouter"
-          ? isOpenRouterFreeModel(rawCfg.model)
-            ? rawCfg.model
-            : DEFAULT_AI_MODEL
-          : AI_MODEL_OPTIONS[cfgMode].some((option) => option.id === rawCfg.model)
-            ? rawCfg.model
-            : AI_MODEL_OPTIONS[cfgMode][0].id,
+      model: resolveConfiguredModel(cfgMode, rawCfg.model),
     };
     const mask = (item: any) => ({
-      configured: item.fields[0]?.configured ?? false,
-      last4: item.fields[0]?.last4 ?? null,
+      configured: item.configured ?? false,
+      last4: item.fields.find((f: any) => f.field === "api_key")?.last4 ?? null,
       testedAt: item.testedAt,
       testOk: item.testOk,
     });
@@ -131,7 +139,7 @@ export const getAiOverview = createServerFn({ method: "POST" })
         lastError: cfg.last_error ?? null,
       },
       models: AI_MODEL_OPTIONS,
-      byok: { openrouter: mask(openrouter), openai: mask(openai), anthropic: mask(anthropic) },
+      byok: { cloudflare: mask(cloudflare), groq: mask(groq), openrouter: mask(openrouter), openai: mask(openai), anthropic: mask(anthropic) },
       metrics: {
         days: data.days,
         aiActions: consumed.length,
@@ -156,18 +164,23 @@ export const getAiOverview = createServerFn({ method: "POST" })
 export const saveAiMode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { mode: Mode; model?: string | null; optimized: boolean }) => {
-    if (!["openrouter", "openai", "anthropic"].includes(data?.mode))
+    if (!AI_MODES.includes(data?.mode))
       throw new Error("Modo inválido.");
     return {
       mode: data.mode,
-      model: data?.model ? String(data.model).slice(0, 80) : null,
+      model: data?.model ? String(data.model).trim().slice(0, 120) : null,
       optimized: Boolean(data?.optimized),
     };
   })
   .handler(async ({ context, data }) => {
     await assertSuperAdmin(context.supabase);
-    const { AI_MODEL_OPTIONS, clearAiProviderCache } = await import("./ai-provider.server");
-    if (data.model && !AI_MODEL_OPTIONS[data.mode].some((m) => m.id === data.model))
+    const { AI_MODEL_OPTIONS, clearAiProviderCache, resolveConfiguredModel } =
+      await import("./ai-provider.server");
+    if (
+      data.model &&
+      !AI_MODEL_OPTIONS[data.mode].some((m) => m.id === data.model) &&
+      !isValidAiModelId(data.mode, data.model)
+    )
       throw new Error("Modelo não disponível para este provedor.");
     const db = await adminDb();
     const { describeIntegration, recordIntegrationTest } =
@@ -177,7 +190,7 @@ export const saveAiMode = createServerFn({ method: "POST" })
     if (!item.configured) throw new Error("Salve a chave deste provedor antes de ativá-lo.");
     if (item.testOk !== true) {
       try {
-        await probeAiProvider(data.mode);
+        await probeAiProvider(data.mode, { model: data.model });
         await recordIntegrationTest(integration, true, null);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Provedor indisponível.";
@@ -189,9 +202,7 @@ export const saveAiMode = createServerFn({ method: "POST" })
     const model =
       data.mode === "openrouter"
         ? DEFAULT_AI_MODEL
-        : data.model && AI_MODEL_OPTIONS[data.mode].some((option) => option.id === data.model)
-          ? data.model
-          : AI_MODEL_OPTIONS[data.mode][0].id;
+        : resolveConfiguredModel(data.mode, data.model ?? AI_MODEL_OPTIONS[data.mode][0].id);
     const { error } = await db.from("ai_provider_config").upsert({
       id: true,
       mode: data.mode,
@@ -208,27 +219,31 @@ export const saveAiMode = createServerFn({ method: "POST" })
 
 export const saveByokKey = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { provider: Mode; apiKey: string }) => {
-    if (!["openrouter", "openai", "anthropic"].includes(data?.provider))
-      throw new Error("Provedor inválido.");
+  .inputValidator((data: { provider: Mode; apiKey: string; accountId?: string }) => {
+    if (!AI_MODES.includes(data?.provider)) throw new Error("Provedor inválido.");
     const apiKey = String(data?.apiKey || "").trim();
     if (apiKey.length < 20 || apiKey.length > 300 || /\s/.test(apiKey))
       throw new Error("Chave em formato inválido.");
-    return { provider: data.provider, apiKey };
+    const accountId = String(data?.accountId || "").trim();
+    if (accountId && (accountId.length < 16 || accountId.length > 64 || /[^A-Za-z0-9-]/.test(accountId)))
+      throw new Error("Account ID em formato inválido.");
+    return { provider: data.provider, apiKey, accountId };
   })
   .handler(async ({ context, data }) => {
     await assertSuperAdmin(context.supabase);
     const { saveIntegrationValues, recordIntegrationTest } =
       await import("./integration-secrets.server");
     try {
-      await probeAiProvider(data.provider, data.apiKey);
+      await probeAiProvider(data.provider, { apiKey: data.apiKey, accountId: data.accountId });
     } catch {
       // Não propague mensagens externas que possam conter a credencial enviada.
       throw new Error("Não foi possível validar a chave. Confira a credencial e a disponibilidade do provedor.");
     }
     await saveIntegrationValues(
       INTEGRATION_BY_MODE[data.provider],
-      { api_key: data.apiKey },
+      data.provider === "cloudflare"
+        ? { api_key: data.apiKey, account_id: data.accountId }
+        : { api_key: data.apiKey },
       context.userId,
     );
     await recordIntegrationTest(INTEGRATION_BY_MODE[data.provider], true, null);
@@ -238,7 +253,7 @@ export const saveByokKey = createServerFn({ method: "POST" })
 export const deleteByokKey = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { provider: Mode }) => {
-    if (!["openrouter", "openai", "anthropic"].includes(data?.provider))
+    if (!AI_MODES.includes(data?.provider))
       throw new Error("Provedor inválido.");
     return { provider: data.provider };
   })
@@ -260,7 +275,7 @@ export const deleteByokKey = createServerFn({ method: "POST" })
 export const testAiProvider = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { provider: Mode }) => {
-    if (!["openrouter", "openai", "anthropic"].includes(data?.provider))
+    if (!AI_MODES.includes(data?.provider))
       throw new Error("Provedor inválido.");
     return { provider: data.provider };
   })

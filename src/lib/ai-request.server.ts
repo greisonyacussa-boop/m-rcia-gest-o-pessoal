@@ -23,12 +23,16 @@ export async function fetchAiProvider(
   providerLabel: string,
   url: string,
   init: RequestInit,
-  options: { nonRetryableStatuses?: ReadonlySet<number> } = {},
+  options: { nonRetryableStatuses?: ReadonlySet<number>; maxAttempts?: number } = {},
 ): Promise<Response> {
   const deadline = Date.now() + AI_REQUEST_TIMEOUT_MS;
   let lastError: unknown = null;
 
-  for (let attempt = 1; attempt <= AI_REQUEST_MAX_ATTEMPTS; attempt += 1) {
+  const maxAttempts = Math.max(
+    1,
+    Math.min(options.maxAttempts ?? AI_REQUEST_MAX_ATTEMPTS, AI_REQUEST_MAX_ATTEMPTS),
+  );
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     try {
@@ -37,7 +41,7 @@ export async function fetchAiProvider(
         signal: AbortSignal.timeout(Math.min(AI_REQUEST_ATTEMPT_TIMEOUT_MS, remaining)),
       });
       if (
-        attempt < AI_REQUEST_MAX_ATTEMPTS &&
+        attempt < maxAttempts &&
         RETRYABLE_STATUS.has(response.status) &&
         !options.nonRetryableStatuses?.has(response.status) &&
         deadline - Date.now() > AI_REQUEST_RETRY_DELAY_MS
@@ -49,7 +53,7 @@ export async function fetchAiProvider(
       return response;
     } catch (error) {
       lastError = error;
-      if (attempt < AI_REQUEST_MAX_ATTEMPTS && deadline - Date.now() > AI_REQUEST_RETRY_DELAY_MS) {
+      if (attempt < maxAttempts && deadline - Date.now() > AI_REQUEST_RETRY_DELAY_MS) {
         await wait(AI_REQUEST_RETRY_DELAY_MS);
         continue;
       }

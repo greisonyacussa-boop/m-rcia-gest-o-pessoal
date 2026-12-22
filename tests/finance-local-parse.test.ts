@@ -205,3 +205,91 @@ describe("parse local de lançamento simples", () => {
     ).toBe("Salário");
   });
 });
+
+describe("conta a pagar sem IA (relato 2026-12-21)", () => {
+  const billToday = "2026-12-21";
+  const billCategories = [
+    ...categories,
+    { id: "55555555-5555-5555-5555-555555555555", name: "Moradia", type: "despesa" as const },
+    { id: "66666666-6666-6666-6666-666666666666", name: "Alimentação", type: "despesa" as const },
+  ];
+
+  test("frases reais do chat e do calendário", () => {
+    const calendar = parseSimpleFinanceCommand(
+      "Pagar conta teste push 2 valor 1 pix ifoo ifood (data: 25/12/2026)",
+      billCategories,
+      billToday,
+    );
+    expect(calendar?.intent).toBe("create_bill");
+    expect(calendar?.paymentStatus).toBe("pending");
+    expect(calendar?.amountCents).toBe(100);
+    expect(calendar?.date).toBe("2026-12-25");
+    expect(calendar?.summary).toContain("teste push 2");
+
+    const deValor = parseSimpleFinanceCommand(
+      "conta teste push 2 de 1 para 25/12/2026",
+      billCategories,
+      billToday,
+    );
+    expect(deValor?.intent).toBe("create_bill");
+    expect(deValor?.amountCents).toBe(100);
+    expect(deValor?.date).toBe("2026-12-25");
+    // Sem hint conhecido: categoria nula, o chamador pergunta.
+    expect(deValor?.categoryId).toBeNull();
+
+    const dia = parseSimpleFinanceCommand("Conta de luz 180 dia 25", billCategories, billToday);
+    expect(dia?.intent).toBe("create_bill");
+    expect(dia?.amountCents).toBe(18000);
+    expect(dia?.date).toBe("2026-12-25");
+    expect(dia?.categoryName).toBe("Moradia");
+    expect(dia?.summary).toBe("Conta de luz");
+
+    const explicit = parseSimpleFinanceCommand(
+      "Conta de luz 180 (data: 25/12/2026)",
+      billCategories,
+      billToday,
+    );
+    expect(explicit?.date).toBe("2026-12-25");
+    expect(explicit?.amountCents).toBe(18000);
+  });
+
+  test("formas irmãs: de valor para data, dia passado vira mês que vem, amanhã, boleto", () => {
+    expect(
+      parseSimpleFinanceCommand("conta de luz de 180 para 25/12/2026", billCategories, billToday)
+        ?.amountCents,
+    ).toBe(18000);
+    expect(
+      parseSimpleFinanceCommand("conta de internet 99,90 dia 10", billCategories, billToday)?.date,
+    ).toBe("2027-01-10");
+    expect(
+      parseSimpleFinanceCommand("boleto da escola 450 amanhã", billCategories, billToday)?.date,
+    ).toBe("2026-12-22");
+    expect(
+      parseSimpleFinanceCommand("tenho que pagar a conta de água 80 dia 28", billCategories, billToday)
+        ?.intent,
+    ).toBe("create_bill");
+    expect(
+      parseSimpleFinanceCommand("conta de luz 180 para 25 de dezembro", billCategories, billToday)
+        ?.date,
+    ).toBe("2026-12-25");
+  });
+
+  test("ambíguo ou complexo continua com a IA (null)", () => {
+    for (const phrase of [
+      "conta de luz todo mês 180 dia 25",
+      "conta de luz 180 em 3x dia 25",
+      "quanto é a conta de luz dia 25?",
+      "conta teste 2 1 dia 25",
+      "conta de luz dia 25",
+      "conta de luz 180",
+      "conta de luz 180 para 31/02/2027",
+    ]) {
+      expect(parseSimpleFinanceCommand(phrase, billCategories, billToday)).toBeNull();
+    }
+    // "Paguei" é gasto já feito, não conta a pagar.
+    expect(
+      parseSimpleFinanceCommand("paguei a conta de luz 180 dia 20", billCategories, billToday)
+        ?.intent,
+    ).toBe("record_expense");
+  });
+});

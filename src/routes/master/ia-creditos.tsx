@@ -18,8 +18,10 @@ export const Route = createFileRoute("/master/ia-creditos")({
 });
 
 type Overview = Awaited<ReturnType<typeof getAiOverview>>;
-type Mode = "openrouter" | "openai" | "anthropic";
+type Mode = "cloudflare" | "groq" | "openrouter" | "openai" | "anthropic";
 const MODE_LABEL: Record<Mode, string> = {
+  cloudflare: "Cloudflare Workers AI (grátis · principal)",
+  groq: "Groq (grátis · reserva)",
   openrouter: "OpenRouter Free grátis (OpenRouter)",
   openai: "OpenAI (chave própria · pago)",
   anthropic: "Anthropic (chave própria · pago)",
@@ -108,16 +110,17 @@ function AiCreditsPage() {
       <Card className="p-4 space-y-2">
         <SectionTitle icon={Wallet} title="2. Seu custo real de IA" />
         <p className="text-sm text-muted-foreground">
-          O padrão é o <strong>OpenRouter Free gratuito no OpenRouter</strong>: 50 chamadas por dia
-          no total e 20 por minuto, sem cartão e sem comprar créditos. Ao atingir o limite, a IA
-          pausa até alguns minutos ou o próximo dia (UTC), o crédito do assinante é devolvido em
-          caso de falha e nenhum modelo pago é acionado automaticamente. Este painel mostra{" "}
+          O recomendado é o <strong>Cloudflare Workers AI gratuito</strong> como principal (10.000
+          Neurons/dia, sem cartão) com o <strong>Groq gratuito</strong> de reserva: se o principal
+          atingir o limite ou falhar, a reserva responde. O OpenRouter Free (50 chamadas/dia)
+          continua disponível. Em falha total, o crédito do assinante é devolvido e nenhum modelo
+          pago é acionado automaticamente. Este painel mostra{" "}
           {m.aiActions} chamadas de IA cobradas em créditos dos assinantes nos últimos {m.days}{" "}
           dias.
         </p>
         <p className="text-xs text-muted-foreground">
-          O catálogo gratuito do OpenRouter pode mudar ou acabar. OpenAI e Anthropic ficam apenas
-          como opções pagas futuras, se você decidir ativá-las com chave própria.
+          Limites e catálogos gratuitos podem mudar. OpenAI e Anthropic ficam apenas como opções
+          pagas futuras, se você decidir ativá-las com chave própria.
         </p>
       </Card>
 
@@ -156,7 +159,7 @@ function ProviderCard({ data, onChanged }: { data: Overview; onChanged: () => vo
         <Badge>Ativo: {MODE_LABEL[data.config.mode]}</Badge>
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
-        {(["openrouter", "openai", "anthropic"] as Mode[]).map((item) => {
+        {(["cloudflare", "groq", "openrouter", "openai", "anthropic"] as Mode[]).map((item) => {
           const byok = data.byok[item];
           return (
             <button
@@ -164,7 +167,11 @@ function ProviderCard({ data, onChanged }: { data: Overview; onChanged: () => vo
               type="button"
               onClick={() => {
                 setMode(item);
-                setModel(data.models[item][0].id);
+                setModel(
+                  item === data.config.mode && data.config.model
+                    ? data.config.model
+                    : data.models[item][0].id,
+                );
               }}
               className={`rounded-xl border p-3 text-left text-sm ${mode === item ? "border-primary bg-primary/5" : "border-border"}`}
             >
@@ -172,9 +179,13 @@ function ProviderCard({ data, onChanged }: { data: Overview; onChanged: () => vo
               <p className="text-xs text-muted-foreground">
                 {byok?.configured
                   ? `Chave salva (…${byok.last4}) · ${byok.testOk ? "validada" : "validação automática pendente"}`
-                  : item === "openrouter"
-                    ? "Padrão gratuito: cole a chave da sua conta OpenRouter. Sem cartão ou créditos."
-                    : "Opção paga futura: nenhuma chave salva"}
+                  : item === "cloudflare"
+                    ? "Principal gratuito: Account ID + token do Workers AI. Sem cartão."
+                    : item === "groq"
+                      ? "Reserva gratuita: cole a chave do Groq. Sem cartão."
+                      : item === "openrouter"
+                        ? "Gratuito: cole a chave da sua conta OpenRouter. Sem cartão ou créditos."
+                        : "Opção paga futura: nenhuma chave salva"}
               </p>
             </button>
           );
@@ -195,7 +206,22 @@ function ProviderCard({ data, onChanged }: { data: Overview; onChanged: () => vo
                 {option.label} — {option.hint}
               </option>
             ))}
+            {!data.models[mode].some((option) => option.id === model) && (
+              <option value={model}>{model} — personalizado</option>
+            )}
           </select>
+          {(mode === "cloudflare" || mode === "groq") && (
+            <Input
+              className="h-8"
+              placeholder="ID do modelo (editável, ex.: troque se o catálogo mudar)"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+            />
+          )}
+          <p className="text-xs text-muted-foreground">
+            O campo de modelo muda só o modelo deste provedor; não muda provedor nem chave. A
+            reserva gratuita usa o modelo padrão dela.
+          </p>
         </div>
         <label className="flex items-center gap-2 text-sm">
           <Switch checked={optimized} onCheckedChange={setOptimized} /> Modo otimizado
@@ -213,7 +239,9 @@ function ProviderCard({ data, onChanged }: { data: Overview; onChanged: () => vo
         <span className="text-xs text-muted-foreground">
           {mode === "openrouter"
             ? "A chave é validada sem consumir uma das 50 chamadas gratuitas do dia."
-            : "A disponibilidade é validada automaticamente ao salvar e ativar."}
+            : mode === "cloudflare" || mode === "groq"
+              ? "Salvar/ativar faz uma chamada mínima real de teste (fração mínima da cota gratuita)."
+              : "A disponibilidade é validada automaticamente ao salvar e ativar."}
         </span>
       </div>
 
@@ -240,6 +268,7 @@ function ByokForm({
   const save = useServerFn(saveByokKey);
   const remove = useServerFn(deleteByokKey);
   const [key, setKey] = useState("");
+  const [accountId, setAccountId] = useState("");
   const [busy, setBusy] = useState(false);
   const item = data.byok[provider];
   return (
@@ -254,6 +283,15 @@ function ByokForm({
         {item.configured && <Badge variant="secondary">…{item.last4}</Badge>}
       </p>
       <div className="flex flex-wrap gap-2">
+        {provider === "cloudflare" && (
+          <Input
+            autoComplete="off"
+            className="h-8 max-w-sm"
+            placeholder={item.configured ? "Account ID (deixe vazio para manter)" : "Account ID do Cloudflare"}
+            value={accountId}
+            onChange={(e) => setAccountId(e.target.value)}
+          />
+        )}
         <Input
           type="password"
           autoComplete="off"
@@ -261,9 +299,13 @@ function ByokForm({
           placeholder={
             item.configured
               ? "Substituir chave salva"
-              : provider === "openrouter"
-                ? "Cole a chave gratuita do OpenRouter"
-                : "Cole a chave quando decidir usar"
+              : provider === "cloudflare"
+                ? "Cole o token do Workers AI"
+                : provider === "groq"
+                  ? "Cole a chave gratuita do Groq"
+                  : provider === "openrouter"
+                    ? "Cole a chave gratuita do OpenRouter"
+                    : "Cole a chave quando decidir usar"
           }
           value={key}
           onChange={(e) => setKey(e.target.value)}
@@ -275,8 +317,9 @@ function ByokForm({
           onClick={async () => {
             setBusy(true);
             try {
-              const result = await save({ data: { provider, apiKey: key } });
+              const result = await save({ data: { provider, apiKey: key, accountId } });
               setKey("");
+              setAccountId("");
               toast.success(result?.message || "Chave validada e salva com segurança.");
               onChanged();
             } catch (error) {
@@ -307,6 +350,20 @@ function ByokForm({
           </Button>
         )}
       </div>
+      {provider === "cloudflare" && (
+        <p className="text-xs text-muted-foreground">
+          No Cloudflare: copie o Account ID da conta e crie um token de API com permissão de
+          Workers AI. Cole os dois aqui (nunca no chat). A chamada vai direto ao Workers AI, sem
+          AI Gateway/logging. Salvar faz uma chamada mínima de teste.
+        </p>
+      )}
+      {provider === "groq" && (
+        <p className="text-xs text-muted-foreground">
+          No Groq, crie uma chave gratuita (sem cartão) e cole aqui (nunca no chat). Ela é a
+          reserva: entra sozinha se o Cloudflare atingir o limite ou falhar. Salvar faz uma
+          chamada mínima de teste.
+        </p>
+      )}
       {provider === "openrouter" && (
         <p className="text-xs text-muted-foreground">
           Na sua conta OpenRouter, crie uma chave gratuita (sem cartão e sem comprar créditos) e

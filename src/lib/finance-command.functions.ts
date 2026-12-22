@@ -444,7 +444,7 @@ INTENTS: record_expense, record_income, create_bill, create_budget, create_goal,
 FORMATO:
 {"intent":"...","type":null,"summary":null,"amountCents":null,"categoryId":null,"categoryName":null,"accountId":null,"accountName":null,"paymentMethod":null,"paymentStatus":null,"date":null,"frequency":null,"targetCents":null,"deadline":null,"queryPeriod":null}`;
   const { marciaAiChat } = await import("./marcia-ai.server");
-  const prompt = `CONTEXTO REAL:\n${JSON.stringify(financeContext)}\n\nRASCUNHO ANTERIOR:\n${JSON.stringify(previous)}\n\nNOVA MENSAGEM:\n${message}`;
+  const prompt = `CONTEXTO REAL:\n${JSON.stringify({ categories: financeContext.categories.map(({ id, name, type }) => ({ id, name, type })), accounts: financeContext.accounts.map(({ id, name }) => ({ id, name })) })}\n\nRASCUNHO ANTERIOR:\n${JSON.stringify(previous)}\n\nNOVA MENSAGEM:\n${message}`;
   const raw = await marciaAiChat(
     [
       { role: "system", content: system },
@@ -469,7 +469,7 @@ FORMATO:
             : prompt,
       },
     ],
-    { model: DEFAULT_AI_MODEL },
+    { model: DEFAULT_AI_MODEL, json: true },
   );
   return normalizeDraft(extractJson(raw));
 }
@@ -640,7 +640,7 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
         // categoria localmente, um item de cada vez, antes do cartão.
         if (
           settled.categoryUncertain &&
-          ["record_expense", "record_income"].includes(settled.intent)
+          ["record_expense", "record_income", "create_bill"].includes(settled.intent)
         ) {
           const categoryQuestion = financeCategoryQuestion(
             financeContext.categories,
@@ -836,7 +836,7 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
       }
     }
 
-    // Caminho rápido local: frase simples e inequívoca de gasto/receita
+    // Caminho rápido local: frase simples e inequívoca de gasto/receita/conta
     // monta o rascunho sem chamar a IA gratuita (lenta e com cota diária)
     // e sem consumir crédito. O cartão de confirmação continua obrigatório
     // e qualquer ambiguidade cai no fluxo da IA abaixo.
@@ -870,7 +870,7 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
         financeContext,
       );
       draft.paymentMethod = explicitPayment;
-      if (!draft.date) {
+      if (!draft.date && draft.intent !== "create_bill") {
         draft.date = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
       }
       draft.missing = requiredFields(draft);

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_AI_MODEL,
+  freeAiFailureMessage,
+  isValidAiModelId,
   normalizeAiMode,
   openRouterFailureMessage,
   parseChatCompletionText,
@@ -15,6 +17,8 @@ describe("IA gratuita padrão", () => {
     expect(normalizeAiMode("openai")).toBe("openai");
     expect(normalizeAiMode("anthropic")).toBe("anthropic");
     expect(normalizeAiMode("desconhecido")).toBe("openrouter");
+    expect(normalizeAiMode("cloudflare")).toBe("cloudflare");
+    expect(normalizeAiMode("groq")).toBe("groq");
   });
 
   test("nunca resolve para modelo pago", () => {
@@ -41,5 +45,22 @@ describe("IA gratuita padrão", () => {
     expect(message).toContain("50 chamadas por dia");
     expect(message).toContain("20 por minuto");
     expect(message).toContain("crédito será devolvido");
+  });
+});
+
+describe("Cloudflare/Groq gratuitos", () => {
+  test("modelo editável só nos gratuitos, com formato validado", () => {
+    expect(isValidAiModelId("cloudflare", "@cf/google/gemma-4-26b-a4b-it")).toBe(true);
+    expect(isValidAiModelId("cloudflare", "gpt-5")).toBe(false);
+    expect(isValidAiModelId("groq", "openai/gpt-oss-120b")).toBe(true);
+    expect(isValidAiModelId("groq", "../segredo")).toBe(false);
+    expect(isValidAiModelId("openrouter", "openai/gpt-5")).toBe(false);
+    expect(isValidAiModelId("openai", "gpt-5")).toBe(false);
+  });
+
+  test("429 gratuito explica limite e devolução do crédito", () => {
+    expect(freeAiFailureMessage("Cloudflare", 429)).toContain("10.000 Neurons/dia");
+    expect(freeAiFailureMessage("Cloudflare", 429)).toContain("crédito será devolvido");
+    expect(freeAiFailureMessage("Groq", 429)).toContain("crédito será devolvido");
   });
 });

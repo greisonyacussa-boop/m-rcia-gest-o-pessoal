@@ -21,13 +21,13 @@ export type LocalFinanceCategory = {
 };
 
 export type LocalFinanceDraft = {
-  intent: "record_expense" | "record_income";
+  intent: "record_expense" | "record_income" | "create_bill";
   type: "receita" | "despesa";
   summary: string;
   amountCents: number;
   categoryId: string | null;
   categoryName: string | null;
-  paymentStatus: "paid";
+  paymentStatus: "paid" | "pending";
   date: string | null;
 };
 
@@ -205,6 +205,202 @@ function summaryFrom(message: string, fallback: string): string {
   return summary.charAt(0).toUpperCase() + summary.slice(1, 240);
 }
 
+// Categoria só é aplicada automaticamente com correspondência clara e
+// inequívoca. Dois hints diferentes, hint sem categoria correspondente ou
+// descrição desconhecida deixam a categoria nula — o chamador pergunta.
+function resolveLocalCategory(
+  text: string,
+  categories: LocalFinanceCategory[],
+  type: "receita" | "despesa",
+): LocalFinanceCategory | null {
+  const candidates = new Map<string, LocalFinanceCategory>();
+  let unresolvedHint = false;
+  const hintWord = (name: string, hint: string) => fold(name).includes(hint);
+  for (const [pattern, hint] of CATEGORY_HINTS) {
+    if (!pattern.test(text)) continue;
+    const matches = categories.filter(
+      (row) => row.type === type && hintWord(row.name, hint),
+    );
+    if (matches.length === 0) unresolvedHint = true;
+    for (const match of matches) candidates.set(match.id, match);
+  }
+  for (const row of categories) {
+    if (row.type !== type) continue;
+    const name = fold(row.name).trim();
+    if (name.length < 4) continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`\\b${escaped}\\b`).test(text)) candidates.set(row.id, row);
+  }
+  return !unresolvedHint && candidates.size === 1
+    ? [...candidates.values()][0]
+    : null;
+}
+
+// Conta a pagar com vencimento ("conta de luz 180 dia 25", "conta teste
+// push 2 de 1 para 25/12/2026", calendário anexa "(data: 25/12/2026)").
+// Determinístico: valor com contexto monetário ou único número fora da
+// data/nome, vencimento explícito ou "dia N" como próxima ocorrência.
+// Recorrência, parcela, orçamento/meta, consulta e verbo no passado
+// continuam com a IA (null), nunca chute.
+const BILL_REJECT =
+  /\?|\b\d+\s*x\b|\b(orcamento|meta|objetivo|recorrente|todo mes|mensalidade|assinatura|quanto|saldo|resumo|extrato|parcela|parcelado|parcelas|vezes|semana que vem|mes que vem|conta corrente|conta poupanca|conta bancaria)\b/;
+const BILL_SIGNAL =
+  /\b(conta|boleto|fatura|pagar|vencimento|vence|vencendo|lembrete|lembra|agendar|programar)\b/;
+const AMOUNT_TOKEN = String.raw`(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)`;
+
+function amountValue(raw: string): number | null {
+  const value = Number(raw.replace(/\./g, "").replace(",", "."));
+  return Number.isFinite(value) && value > 0 && value <= 1_000_000 ? value : null;
+}
+
+function parseBillAmountCents(rawText: string): number | null {
+  // Mascara as datas mantendo o marcador, para o dia não virar valor.
+  const text = rawText
+    .replace(/\bdia\s+\d{1,2}\b/g, "dia")
+    .replace(/\b\d{1,2}\s+de\s+(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+\d{4})?\b/g, "data")
+    .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, "data");
+  const contextual = new Set<number>();
+  const patterns = [
+    new RegExp(String.raw`\b(?:valor|r\$)\s*${AMOUNT_TOKEN}`, "g"),
+    new RegExp(
+      String.raw`\bde\s+${AMOUNT_TOKEN}(?:\s*(?:reais|conto|contos))?(?=\s+(?:para|dia|amanha|hoje|data)\b|\s*\(data:|\s*$)`,
+      "g",
+    ),
+    new RegExp(
+      String.raw`(?:^|\s)${AMOUNT_TOKEN}(?:\s*(?:reais|conto|contos))?(?=\s+(?:para|dia|amanha|hoje|data)\b|\s*\(data:|\s*$)`,
+      "g",
+    ),
+  ];
+  const strong = new Set<number>();
+  patterns.forEach((pattern, index) => {
+    for (const match of text.matchAll(pattern)) {
+      const value = amountValue(match[1]);
+      if (value === null) continue;
+      contextual.add(value);
+      if (index < 2) strong.add(value);
+    }
+  });
+  const allNumbers = [...text.replace(/\(data:[^)]*\)/g, " ").matchAll(new RegExp(AMOUNT_TOKEN, "g"))]
+    .map((match) => amountValue(match[1]))
+    .filter((value): value is number => value !== null);
+  // Nome com número + valor solto ("conta teste 2 1 dia 25") é ambíguo:
+  // só fecha com contexto forte ("valor 1", "de 1 para ...").
+  if (contextual.size === 1 && (strong.size === 1 || allNumbers.length <= 1))
+    return Math.round([...contextual][0] * 100);
+  if (contextual.size > 1) return null;
+  // Sem contexto monetário: só aceita se sobrar um único número fora das
+  // datas (nome com número + valor solto é ambíguo e segue para a IA).
+  const withoutDates = text
+    .replace(/\(data:[^)]*\)/g, " ")
+    .replace(/\bdia\s+\d{1,2}\b/g, " ")
+    .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, " ");
+  const numbers = [...withoutDates.matchAll(new RegExp(AMOUNT_TOKEN, "g"))]
+    .map((match) => amountValue(match[1]))
+    .filter((value): value is number => value !== null);
+  return numbers.length === 1 ? Math.round(numbers[0] * 100) : null;
+}
+
+const MONTH_NAMES: Record<string, number> = {
+  janeiro: 1, fevereiro: 2, marco: 3, abril: 4, maio: 5, junho: 6,
+  julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12,
+};
+
+function parseBillDate(text: string, todayIso: string): string | null {
+  const [year, month, day] = todayIso.split("-").map(Number);
+  const toIso = (y: number, m: number, d: number) => {
+    const date = new Date(Date.UTC(y, m - 1, d));
+    // Rejeita data inexistente (31/02 vira 03/03 no Date).
+    if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d)
+      return null;
+    return date.toISOString().slice(0, 10);
+  };
+  if (/\bamanha\b/.test(text))
+    return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  const slash = text.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  if (slash) {
+    const y = slash[3] ? Number(slash[3].length === 2 ? `20${slash[3]}` : slash[3]) : year;
+    return toIso(y, Number(slash[2]), Number(slash[1]));
+  }
+  const named = text.match(
+    /\b(\d{1,2})\s+de\s+(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+(\d{4}))?\b/,
+  );
+  if (named) return toIso(named[3] ? Number(named[3]) : year, MONTH_NAMES[named[2]], Number(named[1]));
+  const dia = text.match(/\bdia\s+(\d{1,2})\b/);
+  if (dia) {
+    const wanted = Number(dia[1]);
+    if (wanted < 1 || wanted > 31) return null;
+    // Vencimento é próxima ocorrência: "dia 25" no dia 21 é este mês;
+    // "dia 10" no dia 21 é mês que vem (clamp no fim do mês curto).
+    const targetMonth = wanted >= day ? month : month + 1;
+    const targetYear = targetMonth > 12 ? year + 1 : year;
+    const normalizedMonth = targetMonth > 12 ? 1 : targetMonth;
+    const lastDay = new Date(Date.UTC(targetYear, normalizedMonth, 0)).getUTCDate();
+    return toIso(targetYear, normalizedMonth, Math.min(wanted, lastDay));
+  }
+  if (/\bhoje\b/.test(text)) return todayIso;
+  return null;
+}
+
+function billSummaryFrom(message: string, amountCents: number): string {
+  const amount = amountCents / 100;
+  const cleaned = message
+    .replace(/\(data:[^)]*\)/gi, " ")
+    .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, " ")
+    .replace(/\bdia\s+\d{1,2}\b/gi, " ")
+    .replace(/\b(hoje|amanhã|amanha)\b/gi, " ")
+    .replace(new RegExp(String.raw`\bvalor\s+(?:r\$\s*)?${AMOUNT_TOKEN}`, "gi"), " ")
+    .replace(
+      new RegExp(String.raw`\bde\s+${AMOUNT_TOKEN}(?:\s*(?:reais|conto|contos))?(?=\s+(?:para|dia)\b|\s*$)`, "gi"),
+      " ",
+    )
+    .replace(/\bpara\s*$/gi, " ")
+    .replace(/\b(tenho que pagar|preciso pagar|me lembra de pagar|lembrete de pagar|pagar|criar|adicionar|agendar|programar)\b/gi, " ")
+    .replace(/\b(vai vencer|vence|vencimento)\b/gi, " ")
+    .replace(/\b(pix|cartão|cartao|dinheiro|boleto|transferência|transferencia|crédito|credito|débito|debito)\b/gi, " ")
+    .replace(/\b(reais|conto|contos)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s,.-]+|[\s,.-]+$/g, "")
+    .trim();
+  // Remove o valor solto que sobrou, preservando número do nome
+  // ("conta teste push 2" com valor 1 mantém o 2).
+  const withoutAmount = cleaned
+    .split(" ")
+    .filter((word) => {
+      const value = amountValue(word.replace(/^r\$/i, ""));
+      return value === null || value !== amount;
+    })
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const summary = withoutAmount.length >= 3 ? withoutAmount : "Conta a pagar";
+  return summary.charAt(0).toUpperCase() + summary.slice(1, 240);
+}
+
+function parseBillCommand(
+  message: string,
+  text: string,
+  categories: LocalFinanceCategory[],
+  todayIso: string,
+): LocalFinanceDraft | null {
+  if (!BILL_SIGNAL.test(text) || BILL_REJECT.test(text)) return null;
+  if (EXPENSE_VERB.test(text) || INCOME_VERB.test(text)) return null;
+  const amountCents = parseBillAmountCents(text);
+  if (!amountCents) return null;
+  const date = parseBillDate(text, todayIso);
+  if (!date) return null;
+  const category = resolveLocalCategory(text, categories, "despesa");
+  return {
+    intent: "create_bill",
+    type: "despesa",
+    summary: billSummaryFrom(message, amountCents),
+    amountCents,
+    categoryId: category?.id ?? null,
+    categoryName: category?.name ?? null,
+    paymentStatus: "pending",
+    date,
+  };
+}
+
 export function parseSimpleFinanceCommand(
   message: string,
   categories: LocalFinanceCategory[],
@@ -212,6 +408,8 @@ export function parseSimpleFinanceCommand(
 ): LocalFinanceDraft | null {
   const text = fold(String(message || "").trim());
   if (text.length < 5 || text.length > 200) return null;
+  const bill = parseBillCommand(message, text, categories, todayIso);
+  if (bill) return bill;
   if (AI_ONLY.test(text)) return null;
   const hasExpenseVerb = EXPENSE_VERB.test(text);
   const hasIncomeVerb = INCOME_VERB.test(text);
@@ -227,36 +425,7 @@ export function parseSimpleFinanceCommand(
   if (!amountCents) return null;
 
   const type = isIncome ? "receita" : "despesa";
-  // Categoria só é aplicada automaticamente com correspondência clara e
-  // inequívoca. Dois hints diferentes na frase ("mercado e farmácia"), um
-  // hint que casa com mais de uma categoria ("Mercado" e "Mercado Livre"),
-  // hint sem categoria correspondente na empresa ou descrição desconhecida
-  // deixam a categoria nula — e o chamador pergunta ao usuário em vez de
-  // chutar (categoryUncertain), sem consumir crédito de IA.
-  const candidates = new Map<string, LocalFinanceCategory>();
-  let unresolvedHint = false;
-  const hintWord = (name: string, hint: string) => fold(name).includes(hint);
-  for (const [pattern, hint] of CATEGORY_HINTS) {
-    if (!pattern.test(text)) continue;
-    const matches = categories.filter(
-      (row) => row.type === type && hintWord(row.name, hint),
-    );
-    if (matches.length === 0) unresolvedHint = true;
-    for (const match of matches) candidates.set(match.id, match);
-  }
-  // Categoria citada pelo nome na frase ("gastei 50 em transporte"), com
-  // fronteira de palavra: "casamento" não casa com a categoria "Casa".
-  for (const row of categories) {
-    if (row.type !== type) continue;
-    const name = fold(row.name).trim();
-    if (name.length < 4) continue;
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(`\\b${escaped}\\b`).test(text)) candidates.set(row.id, row);
-  }
-  const category =
-    !unresolvedHint && candidates.size === 1
-      ? [...candidates.values()][0]
-      : null;
+  const category = resolveLocalCategory(text, categories, type);
 
   return {
     intent: isIncome ? "record_income" : "record_expense",

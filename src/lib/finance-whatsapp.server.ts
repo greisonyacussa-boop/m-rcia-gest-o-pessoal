@@ -23,6 +23,7 @@ import {
   type FinanceCategoryOption,
 } from "./finance-category-confirmation";
 import { isFinanceCategoryDuplicate, validateFinanceCategoryDraft } from "./finance-category-rules";
+import { parseSimpleFinanceCommand } from "./finance-local-parse";
 import {
   parseFinancePendingCategoryReply,
   parseFinancePendingPaymentReply,
@@ -345,7 +346,7 @@ REGRAS:
 INTENTS: record_expense, record_income, create_bill, create_budget, create_goal, create_recurring, query_summary, unknown.
 FORMATO: {"intent":"...","type":null,"summary":null,"amountCents":null,"categoryId":null,"categoryName":null,"accountId":null,"accountName":null,"paymentMethod":null,"paymentStatus":null,"date":null,"frequency":null,"targetCents":null,"deadline":null,"queryPeriod":null}`;
   const { marciaAiChat } = await import("./marcia-ai.server");
-  const prompt = `CONTEXTO REAL:\n${JSON.stringify(context)}\n\nRASCUNHO ANTERIOR:\n${JSON.stringify(previous)}\n\nNOVA MENSAGEM:\n${message}`;
+  const prompt = `CONTEXTO REAL:\n${JSON.stringify({ categories: context.categories.map(({ id, name, type }) => ({ id, name, type })), accounts: context.accounts.map(({ id, name }) => ({ id, name })) })}\n\nRASCUNHO ANTERIOR:\n${JSON.stringify(previous)}\n\nNOVA MENSAGEM:\n${message}`;
   const content = imageDataUrl
     ? [
         { type: "text" as const, text: prompt },
@@ -357,7 +358,7 @@ FORMATO: {"intent":"...","type":null,"summary":null,"amountCents":null,"category
       { role: "system", content: system },
       { role: "user", content },
     ],
-    { model: DEFAULT_AI_MODEL },
+    { model: DEFAULT_AI_MODEL, json: true },
   );
   return normalize(json(raw));
 }
@@ -693,7 +694,7 @@ export async function handleFinanceWhatsapp(input: {
     const missingNow = missing(settled);
     if (
       !missingNow.length &&
-      ["record_expense", "record_income"].includes(settled.intent) &&
+      ["record_expense", "record_income", "create_bill"].includes(settled.intent) &&
       isFinanceCategoryUncertain(settled, context.categories)
     ) {
       const categoryQuestion = financeCategoryQuestion(
@@ -877,6 +878,23 @@ export async function handleFinanceWhatsapp(input: {
           `Qual é o nome da nova categoria de ${type === "receita" ? "entrada" : "saída"}?`,
         );
       }
+    }
+  }
+
+  // Mesmo caminho rápido do chat/calendário: gasto, receita e conta a
+  // pagar inequívocos fecham sem IA nem crédito, com confirmação.
+  if (!active.data && !input.imageDataUrl) {
+    const local = parseSimpleFinanceCommand(
+      input.message,
+      context.categories,
+      new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }),
+    );
+    if (local) {
+      const explicitPayment = resolveExplicitFinancePaymentMethod(input.message, null);
+      const draft = resolve({ ...local, paymentMethod: explicitPayment }, context);
+      draft.paymentMethod = explicitPayment;
+      (draft as any).whatsappNumber = phoneE164;
+      return confirmOrAskWhatsapp(draft, "Entendi. Confira antes de eu registrar:");
     }
   }
 
