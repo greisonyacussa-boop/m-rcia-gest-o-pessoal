@@ -4,7 +4,13 @@
 export const DEFAULT_AI_PROVIDER = "openrouter" as const;
 export const DEFAULT_AI_MODEL = "openrouter/free" as const;
 
-export type AiMode = "openrouter" | "openai" | "anthropic";
+export type AiMode = "cloudflare" | "groq" | "openrouter" | "openai" | "anthropic";
+
+/** Modos gratuitos: fallback só acontece entre eles, nunca para pago. */
+export const FREE_AI_MODES = ["cloudflare", "groq", "openrouter"] as const;
+
+export const DEFAULT_CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it" as const;
+export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b" as const;
 
 export const OPENROUTER_FREE_MODEL_IDS = [DEFAULT_AI_MODEL] as const;
 
@@ -14,7 +20,34 @@ export const OPENROUTER_FREE_MODEL_IDS = [DEFAULT_AI_MODEL] as const;
  * para a troca funcionar antes e depois da migration de ai_provider_config.
  */
 export function normalizeAiMode(mode: unknown): AiMode {
-  return mode === "openai" || mode === "anthropic" ? mode : DEFAULT_AI_PROVIDER;
+  return mode === "cloudflare" || mode === "groq" || mode === "openai" || mode === "anthropic"
+    ? mode
+    : DEFAULT_AI_PROVIDER;
+}
+
+/**
+ * Modelo editável no Master só nos gratuitos Cloudflare/Groq (IDs mudam com
+ * o tempo). OpenRouter continua travado no gratuito e pago só da lista.
+ */
+export function isValidAiModelId(mode: AiMode, model: unknown): model is string {
+  if (typeof model !== "string") return false;
+  const value = model.trim();
+  if (value.length < 3 || value.length > 120 || /\s|\.\./.test(value)) return false;
+  if (mode === "cloudflare") return /^@cf\/[A-Za-z0-9._/-]+$/.test(value);
+  if (mode === "groq") return /^[A-Za-z0-9._/-]+$/.test(value);
+  return false;
+}
+
+export function freeAiFailureMessage(provider: "Cloudflare" | "Groq", status: number): string {
+  if (status === 401 || status === 403)
+    return `O ${provider} recusou a credencial configurada. Confira em Master → IA e créditos. Nada foi salvo e seu crédito será devolvido.`;
+  if (status === 429)
+    return provider === "Cloudflare"
+      ? "Limite gratuito do Cloudflare Workers AI atingido (10.000 Neurons/dia). A IA pausa até a reserva responder ou o próximo dia (UTC); seu crédito será devolvido. Nada foi salvo."
+      : "Limite gratuito do Groq atingido no momento. A IA pausa por alguns minutos; seu crédito será devolvido. Nada foi salvo.";
+  if (status === 404)
+    return `O modelo configurado não existe no ${provider}. Confira o ID do modelo em Master → IA e créditos. Nada foi salvo e seu crédito será devolvido.`;
+  return `${provider} indisponível no momento (${status}). Tente novamente; seu crédito será devolvido se a chamada falhar. Nada foi salvo.`;
 }
 
 export function isOpenRouterFreeModel(

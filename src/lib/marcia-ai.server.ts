@@ -6,7 +6,7 @@
 // OpenAI e Anthropic continuam como alternativas BYOK pagas quando ativadas
 // e validadas no Master. Não há fallback para a Lovable AI nem fallback pago
 // automático a partir do modelo gratuito.
-import { DEFAULT_AI_MODEL, normalizeAiMode, resolveOpenRouterModel } from "./ai-model-config";
+import { DEFAULT_AI_MODEL, resolveOpenRouterModel } from "./ai-model-config";
 
 export interface ChatMsg {
   role: "system" | "user" | "assistant";
@@ -21,6 +21,8 @@ export interface ChatMsg {
 
 export interface MarciaAiConfig {
   model?: string;
+  /** Resposta esperada em JSON (Groq usa json_object; demais validam no app). */
+  json?: boolean;
 }
 
 export async function marciaAiChat(
@@ -34,16 +36,10 @@ export async function marciaAiChat(
     await import("./ai-provider.server");
 
   // OpenAI/Anthropic só assumem quando ativados, validados e com chave.
-  const byok = await maybeByokChat(messages);
+  const byok = await maybeByokChat(messages, { json: cfg.json });
   if (byok !== null) return byok;
 
   const providerCfg = await getAiProviderConfig();
-  const mode = normalizeAiMode(providerCfg?.mode);
-  if (mode !== "openrouter") {
-    throw new Error(
-      "O provedor de IA ativo não está validado ou está sem chave. Confira em Master → IA e créditos e tente novamente.",
-    );
-  }
 
   const model = resolveOpenRouterModel({
     optimized: providerCfg?.optimized,

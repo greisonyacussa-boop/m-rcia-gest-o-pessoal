@@ -5,7 +5,11 @@
 import type { ChatMsg } from "./marcia-ai.server";
 import {
   DEFAULT_AI_MODEL,
+  DEFAULT_CLOUDFLARE_MODEL,
+  DEFAULT_GROQ_MODEL,
+  freeAiFailureMessage,
   isOpenRouterFreeModel,
+  isValidAiModelId,
   normalizeAiMode,
   openRouterFailureMessage,
   parseChatCompletionText,
@@ -16,6 +20,30 @@ import { fetchAiProvider } from "./ai-request.server";
 export type { AiMode };
 
 export const AI_MODEL_OPTIONS: Record<AiMode, { id: string; label: string; hint: string }[]> = {
+  cloudflare: [
+    {
+      id: DEFAULT_CLOUDFLARE_MODEL,
+      label: "Gemma 4 26B (grátis)",
+      hint: "Principal gratuito · 10.000 Neurons/dia, sem cartão",
+    },
+    {
+      id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      label: "Llama 3.3 70B (grátis)",
+      hint: "Alternativa gratuita no mesmo limite diário",
+    },
+  ],
+  groq: [
+    {
+      id: DEFAULT_GROQ_MODEL,
+      label: "GPT-OSS 120B (grátis)",
+      hint: "Reserva gratuita · rápido, limite por minuto/dia",
+    },
+    {
+      id: "openai/gpt-oss-20b",
+      label: "GPT-OSS 20B (grátis)",
+      hint: "Reserva gratuita · mais leve",
+    },
+  ],
   // Somente o modelo gratuito: nenhum modelo pago do OpenRouter é oferecido,
   // para não gerar cobrança acidental.
   openrouter: [
@@ -44,12 +72,24 @@ export const AI_MODEL_OPTIONS: Record<AiMode, { id: string; label: string; hint:
 };
 
 export const AI_INTEGRATION_BY_MODE = {
+  cloudflare: "ai_cloudflare",
+  groq: "ai_groq",
   openrouter: "ai_openrouter",
   openai: "ai_openai",
   anthropic: "ai_anthropic",
 } as const;
 
 let cache: { at: number; value: any } | null = null;
+
+export function resolveConfiguredModel(mode: AiMode, model: unknown): string {
+  if (mode === "openrouter")
+    return isOpenRouterFreeModel(model) ? model : DEFAULT_AI_MODEL;
+  if (mode === "cloudflare" || mode === "groq")
+    return isValidAiModelId(mode, model) ? model.trim() : AI_MODEL_OPTIONS[mode][0].id;
+  return AI_MODEL_OPTIONS[mode].some((option) => option.id === model)
+    ? (model as string)
+    : AI_MODEL_OPTIONS[mode][0].id;
+}
 
 export async function getAiProviderConfig(fresh = false) {
   if (!fresh && cache && Date.now() - cache.at < 60_000) return cache.value;
@@ -68,16 +108,7 @@ export async function getAiProviderConfig(fresh = false) {
             mode: normalizeAiMode(data.mode),
             // Legado "lovable"/"meta" e qualquer modelo fora da lista do modo
             // voltam ao padrão gratuito; nunca herdam um modelo pago.
-            model:
-              normalizeAiMode(data.mode) === "openrouter"
-                ? isOpenRouterFreeModel(data.model)
-                  ? data.model
-                  : DEFAULT_AI_MODEL
-                : AI_MODEL_OPTIONS[normalizeAiMode(data.mode)].some(
-                      (option) => option.id === data.model,
-                    )
-                  ? data.model
-                  : AI_MODEL_OPTIONS[normalizeAiMode(data.mode)][0].id,
+            model: resolveConfiguredModel(normalizeAiMode(data.mode), data.model),
           }
         : { mode: "openrouter", model: DEFAULT_AI_MODEL, optimized: true },
     };
@@ -99,22 +130,168 @@ export async function aiProviderKey(mode: AiMode) {
   return (await resolveIntegration(AI_INTEGRATION_BY_MODE[mode])).api_key || "";
 }
 
+export async function aiProviderCredentials(mode: AiMode) {
+  const { resolveIntegration } = await import("./integration-secrets.server");
+  const values = await resolveIntegration(AI_INTEGRATION_BY_MODE[mode]);
+  return { accountId: values.account_id || "", apiKey: values.api_key || "" };
+}
+
+function hasFreeCredentials(mode: "cloudflare" | "groq", creds: { accountId: string; apiKey: string }) {
+  return mode === "cloudflare" ? Boolean(creds.accountId && creds.apiKey) : Boolean(creds.apiKey);
+}
+
 /**
- * Retorna a resposta BYOK apenas quando OpenAI/Anthropic estão ativos,
- * validados e com chave; nos demais casos retorna null e a entrada única
- * segue para o OpenRouter Free gratuito no OpenRouter.
+ * Provedor ativo diferente do OpenRouter: Cloudflare/Groq gratuitos com
+ * fallback só entre eles (principal -> reserva, modelo padrão da reserva),
+ * ou BYOK pago OpenAI/Anthropic quando ativado explicitamente. Retorna
+ * null apenas no modo OpenRouter, para a entrada única seguir por ele.
  */
-export async function maybeByokChat(messages: ChatMsg[]): Promise<string | null> {
+export async function maybeByokChat(
+  messages: ChatMsg[],
+  options: { json?: boolean } = {},
+): Promise<string | null> {
   const cfg = await getAiProviderConfig();
   const mode = normalizeAiMode(cfg?.mode);
-  if (!cfg || mode === "openrouter" || cfg.test_ok !== true) return null;
+  if (!cfg || mode === "openrouter") return null;
+  if (cfg.test_ok !== true)
+    throw new Error(
+      "O provedor de IA ativo não está validado. Confira em Master \u2192 IA e créditos e tente novamente.",
+    );
+  if (mode === "cloudflare" || mode === "groq") {
+    const reserve = mode === "cloudflare" ? "groq" : "cloudflare";
+    const primaryModel = resolveConfiguredModel(mode, cfg.model);
+    const primaryCreds = await aiProviderCredentials(mode);
+    if (!hasFreeCredentials(mode, primaryCreds))
+      throw new Error(
+        "O provedor gratuito ativo está sem credencial salva. Confira em Master \u2192 IA e créditos. Nada foi salvo.",
+      );
+    try {
+      return await freeProviderChat(mode, primaryCreds, primaryModel, messages, options);
+    } catch (primaryError) {
+      const reserveCreds = await aiProviderCredentials(reserve);
+      if (!hasFreeCredentials(reserve, reserveCreds)) throw primaryError;
+      try {
+        return await freeProviderChat(
+          reserve,
+          reserveCreds,
+          AI_MODEL_OPTIONS[reserve][0].id,
+          messages,
+          options,
+        );
+      } catch {
+        const primaryMessage =
+          primaryError instanceof Error ? primaryError.message : "provedor principal indisponível";
+        throw new Error(
+          `${primaryMessage} A reserva gratuita também não respondeu; nenhum fallback pago foi usado.`,
+        );
+      }
+    }
+  }
   const key = await aiProviderKey(mode);
-  if (!key) return null;
+  if (!key)
+    throw new Error(
+      "O provedor de IA ativo está sem chave. Confira em Master \u2192 IA e créditos e tente novamente.",
+    );
   const model =
     cfg.optimized === false && AI_MODEL_OPTIONS[mode].some((option) => option.id === cfg.model)
       ? cfg.model
       : AI_MODEL_OPTIONS[mode][0].id;
   return mode === "openai" ? openAiChat(key, model, messages) : anthropicChat(key, model, messages);
+}
+
+async function freeProviderChat(
+  mode: "cloudflare" | "groq",
+  creds: { accountId: string; apiKey: string },
+  model: string,
+  messages: ChatMsg[],
+  options: { json?: boolean },
+) {
+  return mode === "cloudflare"
+    ? cloudflareChat(creds.accountId, creds.apiKey, model, messages)
+    : groqChat(creds.apiKey, model, messages, options);
+}
+
+/**
+ * Cloudflare Workers AI direto (sem AI Gateway/logging): endpoint
+ * OpenAI-compatível da conta. JSON é pedido no prompt e validado no app;
+ * o JSON mode do Workers AI varia por modelo, então não é forçado aqui.
+ */
+export async function cloudflareChat(
+  accountId: string,
+  token: string,
+  model: string,
+  messages: ChatMsg[],
+) {
+  const safeModel = isValidAiModelId("cloudflare", model) ? model : DEFAULT_CLOUDFLARE_MODEL;
+  const res = await fetchAiProvider(
+    "Cloudflare",
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: safeModel, messages, max_tokens: 700, temperature: 0 }),
+    },
+    { nonRetryableStatuses: new Set([429]), maxAttempts: 1 },
+  );
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(freeAiFailureMessage("Cloudflare", res.status));
+  }
+  let data: any;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error("O Cloudflare retornou uma resposta inválida. Tente novamente; nada foi salvo.");
+  }
+  if (data?.success === false || data?.errors?.length)
+    throw new Error(freeAiFailureMessage("Cloudflare", 502));
+  const text = parseChatCompletionText(data) || String(data?.result?.response || "").trim();
+  if (!text) throw new Error("O Cloudflare retornou uma resposta vazia. Tente novamente; nada foi salvo.");
+  return text;
+}
+
+/**
+ * Groq reserva gratuita. Em pedido JSON usa json_object (GPT-OSS também
+ * aceita schema strict, mas o formato do rascunho é validado no app) e
+ * reasoning baixo para caber no limite de tokens/minuto do plano grátis.
+ */
+export async function groqChat(
+  key: string,
+  model: string,
+  messages: ChatMsg[],
+  options: { json?: boolean } = {},
+) {
+  const safeModel = isValidAiModelId("groq", model) ? model : DEFAULT_GROQ_MODEL;
+  const res = await fetchAiProvider(
+    "Groq",
+    "https://api.groq.com/openai/v1/chat/completions",
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: safeModel,
+        messages,
+        max_completion_tokens: 700,
+        temperature: 0,
+        reasoning_effort: "low",
+        ...(options.json ? { response_format: { type: "json_object" } } : {}),
+      }),
+    },
+    { nonRetryableStatuses: new Set([429]), maxAttempts: 1 },
+  );
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(freeAiFailureMessage("Groq", res.status));
+  }
+  let data: any;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error("O Groq retornou uma resposta inválida. Tente novamente; nada foi salvo.");
+  }
+  const text = parseChatCompletionText(data);
+  if (!text) throw new Error("O Groq retornou uma resposta vazia. Tente novamente; nada foi salvo.");
+  return text;
 }
 
 export async function openRouterChat(key: string, model: string, messages: ChatMsg[]) {
