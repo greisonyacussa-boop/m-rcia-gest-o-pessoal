@@ -26,12 +26,17 @@ import {
 } from "./finance-category-confirmation";
 import { validateFinanceCategoryDraft } from "./finance-category-rules";
 import {
+  parseDescriptionOnlyFinanceCommand,
   parsePureFinanceIntent,
   parseSimpleFinanceCommand,
 } from "./finance-local-parse";
 import {
+  FINANCE_RECURRENCE_QUICK_REPLIES,
+  parseFinanceInstallmentsReply,
+  parseFinancePendingAmountReply,
   parseFinancePendingCategoryReply,
   parseFinancePendingPaymentReply,
+  parseFinanceRecurrenceChoiceReply,
 } from "./finance-pending-reply";
 
 export type FinanceCommandIntent =
@@ -69,6 +74,9 @@ export type FinanceCommandDraft = {
   categoryUncertain?: boolean;
   /** A MárcIA perguntou o nome de uma categoria nova e aguarda a resposta. */
   awaitingCategoryName?: boolean;
+  recurrenceKind?: "unico" | "fixa_mensal" | "recorrente" | "parcelado" | null;
+  installments?: number | null;
+  awaitingInstallments?: boolean;
 };
 
 export type FinanceCommandTurn = {
@@ -165,6 +173,9 @@ function normalizeDraft(value: unknown): FinanceCommandDraft {
     missing: [],
     categoryUncertain: raw.categoryUncertain === true,
     awaitingCategoryName: raw.awaitingCategoryName === true,
+    recurrenceKind: ["unico","fixa_mensal","recorrente","parcelado"].includes(String(raw.recurrenceKind)) ? raw.recurrenceKind as FinanceCommandDraft["recurrenceKind"] : null,
+    installments: cleanCents(raw.installments),
+    awaitingInstallments: raw.awaitingInstallments === true,
   };
 }
 
@@ -225,6 +236,7 @@ function resolveEntities(draft: FinanceCommandDraft, context: FinanceContext) {
 }
 
 function requiredFields(draft: FinanceCommandDraft): string[] {
+  if (draft.awaitingInstallments && !draft.installments) return ["installments"];
   if (draft.intent === "unknown") return ["intent"];
   if (draft.intent === "query_summary") return [];
   if (draft.intent === "create_budget") {
@@ -311,6 +323,7 @@ function questionFor(field: string, context: FinanceContext) {
       quickReplies: context.accounts.slice(0, 6).map((row) => row.name),
     };
   }
+  if (field === "installments") return { message: "Em quantas parcelas?", quickReplies: ["2x","3x","6x","12x"] };
   if (field === "payment_method") return financePaymentMethodQuestion();
   return { message: "O que ficou faltando nessa informação?", quickReplies: [] };
 }
@@ -359,6 +372,8 @@ function previewFor(draft: FinanceCommandDraft) {
     });
   if (draft.paymentStatus)
     rows.push({ label: "Situação", value: draft.paymentStatus === "paid" ? "Pago" : "Pendente" });
+  if (draft.recurrenceKind) rows.push({ label: "Tipo", value: {unico:"Gasto único",fixa_mensal:"Conta fixa mensal",recorrente:"Recorrente",parcelado:"Parcelado"}[draft.recurrenceKind] });
+  if (draft.installments) rows.push({ label: "Parcelas", value: `${draft.installments}x` });
   if (draft.frequency) rows.push({ label: "Frequência", value: draft.frequency });
   if (draft.date)
     rows.push({
@@ -655,6 +670,9 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
             categoryQuestion.quickReplies,
           );
         }
+        if (!settled.recurrenceKind && ["record_expense","create_bill"].includes(settled.intent)) {
+          return persistTurn(settled, "question", "question", "Isso é gasto único, conta fixa mensal, recorrente ou parcelado?", FINANCE_RECURRENCE_QUICK_REPLIES);
+        }
         const readyMessage =
           confirmPrefix.includes("Confira") || confirmPrefix.includes("Vou ")
             ? confirmPrefix
@@ -732,7 +750,7 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
       trustedPrevious &&
       !data.imageDataUrl &&
       !data.pdf &&
-      ["record_expense", "record_income", "create_bill"].includes(trustedPrevious.intent)
+      ["record_expense", "record_income", "create_bill", "create_recurring"].includes(trustedPrevious.intent)
     ) {
       const type = trustedPrevious.intent === "record_income" ? "receita" : "despesa";
       const options = financeContext.categories.filter((row) => row.type === type);
@@ -740,6 +758,24 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
       const isCancelOrConfirm = /^(cancelar|cancela|nao|não|sim|confirmar|confirma|ok)$/.test(
         foldedReply,
       );
+      if (!isCancelOrConfirm && trustedPrevious.awaitingInstallments) {
+        const n = parseFinanceInstallmentsReply(data.message);
+        if (n) return await confirmOrAsk({ ...trustedPrevious, installments: n, awaitingInstallments: false, intent: "create_recurring", type: "despesa", frequency: "mensal", recurrenceKind: "parcelado", date: trustedPrevious.date || new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) }, `Certo, ${n} parcelas mensais.`);
+      }
+      if (!isCancelOrConfirm && !trustedPrevious.amountCents && trustedPrevious.summary) {
+        const amt = parseFinancePendingAmountReply(data.message);
+        if (amt) return await confirmOrAsk({ ...trustedPrevious, amountCents: amt.amountCents, paymentMethod: amt.paymentMethod || trustedPrevious.paymentMethod }, `Certo, valor: ${money(amt.amountCents)}.`);
+      }
+      if (!isCancelOrConfirm && trustedPrevious.amountCents && !trustedPrevious.summary && data.message.trim().length >= 3 && !/\d/.test(data.message)) {
+        const desc = parseDescriptionOnlyFinanceCommand(data.message, financeContext.categories, new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }));
+        return await confirmOrAsk({ ...trustedPrevious, summary: desc?.summary || data.message.trim(), categoryId: desc?.categoryId || trustedPrevious.categoryId, categoryName: desc?.categoryName || trustedPrevious.categoryName }, "Certo.");
+      }
+      if (!isCancelOrConfirm && trustedPrevious.amountCents && trustedPrevious.summary && !trustedPrevious.recurrenceKind) {
+        const choice = parseFinanceRecurrenceChoiceReply(data.message);
+        if (choice === "unico") return await confirmOrAsk({ ...trustedPrevious, recurrenceKind: "unico" }, "Certo, gasto único.");
+        if (choice === "fixa_mensal" || choice === "recorrente") return await confirmOrAsk({ ...trustedPrevious, recurrenceKind: choice, intent: "create_recurring", type: "despesa", frequency: choice === "fixa_mensal" ? "mensal" : null, date: trustedPrevious.date || new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) }, choice === "fixa_mensal" ? "Certo, conta fixa mensal." : "Certo, recorrente.");
+        if (choice === "parcelado") return await confirmOrAsk({ ...trustedPrevious, recurrenceKind: "parcelado", awaitingInstallments: true }, "Certo, parcelado.");
+      }
       // Resposta curta à pergunta de forma de pagamento ("Pix", "foi no
       // cartão"): preenche o rascunho pendente localmente, sem IA nem
       // crédito, e segue para a categoria (se incerta) ou para o cartão.
@@ -885,18 +921,26 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
               draft.categoryName,
             )
           : null;
-      const assistantMessage =
+      const recurrenceQuestion = !question && !categoryQuestion && !draft.recurrenceKind && ["record_expense","create_bill"].includes(draft.intent);
+      const assistantMessage = recurrenceQuestion ? "Isso é gasto único, conta fixa mensal, recorrente ou parcelado?" :
         question?.message || categoryQuestion?.message || actionMessage(draft.intent);
-      const mode = question || categoryQuestion ? "question" : "confirm";
+      const mode = question || categoryQuestion || recurrenceQuestion ? "question" : "confirm";
       return persistTurn(
         draft,
         mode === "question" ? "question" : "ready",
         mode,
         assistantMessage,
-        question?.quickReplies || categoryQuestion?.quickReplies || [],
+        recurrenceQuestion ? FINANCE_RECURRENCE_QUICK_REPLIES : question?.quickReplies || categoryQuestion?.quickReplies || [],
       );
     }
 
+    const descriptionOnly = !command && !data.imageDataUrl && !data.pdf ? parseDescriptionOnlyFinanceCommand(data.message, financeContext.categories, new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })) : null;
+    if (descriptionOnly) {
+      const draft = resolveEntities(normalizeDraft(descriptionOnly), financeContext);
+      draft.missing = requiredFields(draft);
+      draft.categoryUncertain = isFinanceCategoryUncertain(draft, financeContext.categories);
+      return persistTurn(draft, "question", "question", `Qual é o valor de “${draft.summary}”? Pode responder só o número, ex.: 1 ou 1 real.`, []);
+    }
     // Intenção pura sem valor ("registrar receita", "registrar gasto"):
     // pergunta valor e descrição localmente, sem IA nem crédito. A resposta
     // em shorthand fecha pelo caminho local acima (pendingPureIntent).
@@ -1003,15 +1047,16 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
             draft.categoryName,
           )
         : null;
-    const assistantMessage =
+    const recurrenceQuestion = !question && !categoryQuestion && !draft.recurrenceKind && ["record_expense","create_bill"].includes(draft.intent);
+    const assistantMessage = recurrenceQuestion ? "Isso é gasto único, conta fixa mensal, recorrente ou parcelado?" :
       question?.message || categoryQuestion?.message || actionMessage(draft.intent);
-    const mode = question || categoryQuestion ? "question" : "confirm";
+    const mode = question || categoryQuestion || recurrenceQuestion ? "question" : "confirm";
     return persistTurn(
       draft,
       mode === "question" ? "question" : "ready",
       mode,
       assistantMessage,
-      question?.quickReplies || categoryQuestion?.quickReplies || [],
+      recurrenceQuestion ? FINANCE_RECURRENCE_QUICK_REPLIES : question?.quickReplies || categoryQuestion?.quickReplies || [],
     );
   });
 
@@ -1271,6 +1316,7 @@ export const executeFinanceCommand = createServerFn({ method: "POST" })
             conta_id: draft.accountId || null,
             frequencia: draft.frequency,
             proxima_data: nextDate,
+            termina_em: draft.installments && draft.installments > 1 ? (() => { const d = new Date(`${nextDate}T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + draft.installments - 1); return d.toISOString().slice(0,10); })() : null,
           })
           .select("id")
           .single();

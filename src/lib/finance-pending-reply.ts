@@ -75,3 +75,31 @@ export function parseFinancePendingCategoryReply(
   }
   return parseFinanceCategoryCorrection(raw, categories, type);
 }
+
+/** Valor respondido sozinho: "1", "1 real", "R$ 1,50", "50 pix". */
+export function parseFinancePendingAmountReply(message: unknown): { amountCents: number; paymentMethod: FinancePaymentMethod | null } | null {
+  const raw = String(message ?? "").trim().toLowerCase();
+  const m = raw.match(/^(?:foi|gastei|paguei|recebi|valor)?\s*(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*(reais|real|conto|contos)?\s*(pix|cart[aã]o|dinheiro|boleto|transfer[eê]ncia)?[.!]?$/);
+  if (!m) return null;
+  const value = Number(m[1].replace(/\./g, "").replace(",", "."));
+  if (!Number.isFinite(value) || value <= 0 || value > 1_000_000) return null;
+  const method = m[3] ? canonicalizeFinancePaymentMethod(m[3]) : null;
+  return { amountCents: Math.round(value * 100), paymentMethod: method === "unknown" ? null : method };
+}
+
+export const FINANCE_RECURRENCE_QUICK_REPLIES = ["Gasto único", "Conta fixa mensal", "Recorrente", "Parcelado"];
+export type FinanceRecurrenceChoice = "unico" | "fixa_mensal" | "recorrente" | "parcelado";
+export function parseFinanceRecurrenceChoiceReply(message: unknown): FinanceRecurrenceChoice | null {
+  const t = foldCategoryName(String(message ?? ""));
+  if (/^(gasto unico|unico|so dessa vez|uma vez)$/.test(t)) return "unico";
+  if (/^(conta fixa mensal|fixa mensal|conta fixa|fixa|fixo|mensal)$/.test(t)) return "fixa_mensal";
+  if (/^(recorrente|recorrencia|repete|todo mes)$/.test(t)) return "recorrente";
+  if (/^(parcelado|parcelada|parcelas|em parcelas)$/.test(t)) return "parcelado";
+  return null;
+}
+export function parseFinanceInstallmentsReply(message: unknown): number | null {
+  const m = foldCategoryName(String(message ?? "")).match(/^(\d{1,2})\s*(x|vezes|parcelas)?$/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return n >= 2 && n <= 60 ? n : null;
+}

@@ -24,7 +24,7 @@ export type LocalFinanceDraft = {
   intent: "record_expense" | "record_income" | "create_bill";
   type: "receita" | "despesa";
   summary: string;
-  amountCents: number;
+  amountCents: number | null;
   categoryId: string | null;
   categoryName: string | null;
   paymentStatus: "paid" | "pending";
@@ -437,4 +437,20 @@ export function parseSimpleFinanceCommand(
     paymentStatus: "paid",
     date: parseDate(text, todayIso),
   };
+}
+
+/** Descrição sem valor ("Ifood lanche", "gastei um pouco no ifood", "conta de luz"): pergunta valor local. */
+export function parseDescriptionOnlyFinanceCommand(message: string, categories: LocalFinanceCategory[], todayIso: string): LocalFinanceDraft | null {
+  const text = fold(String(message || "").trim()).replace(/[.!?]+$/g, "").trim();
+  if (text.length < 3 || text.length > 80 || /\d/.test(text) || SHORTHAND_REJECT.test(text)) return null;
+  if (/\b(quanto|saldo|resumo|extrato|orcamento|meta)\b/.test(text)) return null;
+  const isBill = /\b(conta|boleto|fatura)\b/.test(text);
+  const isIncome = INCOME_VERB.test(text) || INCOME_SHORTHAND_HINT.test(text);
+  const type = isIncome && !isBill ? "receita" : "despesa";
+  const category = resolveLocalCategory(text, categories, type);
+  const hasHint = CATEGORY_HINTS.some(([re]) => re.test(text));
+  if (!category && !hasHint && !EXPENSE_VERB.test(text) && !isIncome && !isBill) return null;
+  const summary = summaryFrom(message, category?.name || (isBill ? "Conta a pagar" : type === "receita" ? "Receita" : "Gasto"))
+    .replace(/\b(um pouco|um|uma|no|na|em)\b\s*$/i, "").trim();
+  return { intent: isBill ? "create_bill" : type === "receita" ? "record_income" : "record_expense", type, summary, amountCents: null, categoryId: category?.id ?? null, categoryName: category?.name ?? null, paymentStatus: isBill ? "pending" : "paid", date: isBill ? null : todayIso };
 }
