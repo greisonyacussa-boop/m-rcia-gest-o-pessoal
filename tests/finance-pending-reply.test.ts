@@ -94,3 +94,23 @@ describe("resposta pendente fecha local, sem IA", () => {
     expect(parseFinancePendingCategoryReply("gastei 50 no mercado", categories, "despesa")).toBeNull();
   });
 });
+
+import { parseFinanceInstallmentsReply, parseFinancePendingAmountReply, parseFinanceRecurrenceChoiceReply } from "../src/lib/finance-pending-reply";
+import { parseDescriptionOnlyFinanceCommand } from "../src/lib/finance-local-parse";
+describe("registro fácil print 23/12", () => {
+  test("descrição sem valor mantém contexto e valor curto fecha", () => {
+    const cats=[{id:"a",name:"Alimentação",type:"despesa" as const}];
+    expect(parseDescriptionOnlyFinanceCommand("Ifood lanche",cats,"2026-12-23")?.summary).toContain("Ifood");
+    expect(parseDescriptionOnlyFinanceCommand("Gastei um pouco no ifood",cats,"2026-12-23")?.categoryName).toBe("Alimentação");
+    expect(parseFinancePendingAmountReply("1")?.amountCents).toBe(100);
+    expect(parseFinancePendingAmountReply("1 real")?.amountCents).toBe(100);
+    expect(parseFinancePendingAmountReply("50 pix")).toEqual({amountCents:5000,paymentMethod:"pix"});
+  });
+  test("tipo dívida", () => {
+    expect(parseFinanceRecurrenceChoiceReply("Gasto único")).toBe("unico");
+    expect(parseFinanceRecurrenceChoiceReply("Conta fixa mensal")).toBe("fixa_mensal");
+    expect(parseFinanceRecurrenceChoiceReply("Recorrente")).toBe("recorrente");
+    expect(parseFinanceRecurrenceChoiceReply("Parcelado")).toBe("parcelado");
+    expect(parseFinanceInstallmentsReply("12x")).toBe(12);
+  });
+});
