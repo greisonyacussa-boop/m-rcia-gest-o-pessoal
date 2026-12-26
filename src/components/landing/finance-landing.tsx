@@ -21,6 +21,7 @@ import {
   PieChart,
   Play,
   ReceiptText,
+  Send,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -82,7 +83,9 @@ const FALLBACK_PLANS: FinancePlan[] = [
     description:
       "Plano único, sem pegadinha: tudo da MárcIA por R$ 19,90/mês. No checkout, o total é R$ 20,89/mês com a taxa de serviço.",
     features: [
-      "Conversa com a IA dentro do painel: texto, voz e foto de comprovante",
+      "Conversa com a IA no painel: texto, voz e foto de comprovante",
+      "Bot no Telegram (@marcia_financeira_bot): texto ou foto de comprovante, direto no painel",
+      "Ela aprende suas categorias do dia a dia, do seu jeito",
       "Confirmação antes de salvar — ela pergunta a categoria quando não tem certeza",
       "Dashboard com saldo, entradas, saídas e categorias",
       "Contas a pagar, calendário e lembretes de vencimento",
@@ -109,7 +112,7 @@ const FAQS = [
   ],
   [
     "Onde eu converso com a MárcIA?",
-    "Dentro do painel dela, no celular ou no computador: você digita, manda áudio ou foto do comprovante e ela organiza. Não é pelo WhatsApp.",
+    "No painel dela, no celular ou no computador, e também pelo Telegram, no bot @marcia_financeira_bot: você escreve como fala no dia a dia — por exemplo, \"gastei 10 combustível pix\" — ou manda foto do comprovante, ela confirma com você e o lançamento cai direto no painel. Pelo WhatsApp ainda não: essa parte continua em preparação.",
   ],
   [
     "Quanto custa e como pago?",
@@ -137,7 +140,7 @@ const FAQS = [
   ],
   [
     "Posso mandar foto de comprovante?",
-    "Sim. Envie uma imagem legível pelo aplicativo. A MárcIA identifica os dados disponíveis e pergunta o que faltar antes de registrar.",
+    "Sim, no painel ou pelo Telegram. Envie uma imagem legível do comprovante: a MárcIA lê os dados, pergunta o que faltar e só registra depois da sua confirmação.",
   ],
 ];
 
@@ -248,6 +251,12 @@ const FINANCE_FEATURES: Array<{
     title: "Metas e recorrências",
     text: "Objetivos e gastos fixos entrando na previsão do mês.",
     tag: "Avançar",
+  },
+  {
+    icon: Send,
+    title: "Telegram",
+    text: "Escreva \"gastei 10 combustível pix\" ou mande foto do comprovante no bot: ela confirma e cai direto no painel, aprendendo suas categorias do dia a dia.",
+    tag: "Registrar",
   },
   {
     icon: Sparkles,
@@ -404,8 +413,9 @@ export function FinanceLanding({
                 </span>
               </h1>
               <p className="mx-auto mt-5 max-w-xl text-[16px] font-medium leading-7 text-white/68 sm:text-[17px] lg:mx-0">
-                Envie um áudio, uma mensagem ou um comprovante. Ela registra, lembra suas próximas
-                contas e mostra o mês com clareza.
+                Envie um áudio, uma mensagem ou um comprovante — no painel ou pelo Telegram. Ela
+                registra, aprende suas categorias, lembra suas próximas contas e mostra o mês com
+                clareza.
               </p>
               <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start">
                 <a
@@ -424,7 +434,7 @@ export function FinanceLanding({
                 </a>
               </div>
               <div className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[12px] font-bold text-white/58 lg:justify-start">
-                {["Áudio, texto e foto no painel", "Lembretes de contas", "R$ 19,90/mês · garantia de 7 dias"].map((item) => (
+                {["Painel e Telegram: texto, áudio e foto", "Lembretes de contas", "R$ 19,90/mês · garantia de 7 dias"].map((item) => (
                   <span key={item} className="inline-flex items-center gap-1.5">
                     <Check className="size-4 text-emerald-400" /> {item}
                   </span>
