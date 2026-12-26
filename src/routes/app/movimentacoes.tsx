@@ -38,6 +38,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { FinanceEmpty, FinanceError, FinanceLoading } from "@/components/finance/finance-states";
+import { StatementImportDialog } from "@/components/finance/statement-import-dialog";
 import { EditTransactionDialog } from "@/components/finance/edit-transaction-dialog";
 import {
   FinanceCategoryDialog,
@@ -186,6 +187,14 @@ function TransactionsPage() {
                 <Mic /> Registrar falando
               </Link>
             </Button>
+            {companyId && (
+              <StatementImportDialog
+                companyId={companyId}
+                canManageCategories={canManageCategories}
+                onCreateCategory={saveCategory}
+                onImported={() => window.dispatchEvent(new CustomEvent("marcia:finance-updated"))}
+              />
+            )}
             {companyId && data && (
               <NewTransactionDialog
                 companyId={companyId}
