@@ -88,15 +88,29 @@ async function telegramEnabled(_db: any, _companyId: string) {
   return true;
 }
 
+/** Erro com etapa, para o log do servidor apontar a camada que falhou. */
+export function telegramStageError(stage: string, error: any): Error {
+  const detail = String(error?.message || error || "erro desconhecido").slice(0, 300);
+  const tagged = new Error(`[telegram:${stage}] ${detail}`) as Error & { stage?: string };
+  tagged.stage = stage;
+  return tagged;
+}
+
 async function loadCategories(db: any, companyId: string) {
+  // Seed é best-effort: as categorias já existem para quem usa o painel e
+  // uma falha aqui (permissão da função, por exemplo) não pode derrubar o
+  // lançamento inteiro. O painel usa seed_fin_categorias; o caminho do
+  // WhatsApp, de onde este seed foi copiado, nunca foi ao ar.
   const seeded = await db.rpc("seed_finance_personal_categories", { _company_id: companyId });
-  if (seeded.error) throw new Error(seeded.error.message);
+  if (seeded.error) {
+    console.error("[telegram:seed-categorias]", seeded.error.message);
+  }
   const result = await db
     .from("fin_categoria")
     .select("id,nome,tipo,cor")
     .eq("company_id", companyId)
     .eq("ativo", true);
-  if (result.error) throw new Error(result.error.message);
+  if (result.error) throw telegramStageError("categorias", result.error);
   return (result.data || []).map((row: any) => ({
     id: row.id,
     name: row.nome,
@@ -188,7 +202,7 @@ export async function handleFinanceTelegram(input: {
     .eq("chat_id", input.chatId)
     .eq("active", true)
     .maybeSingle();
-  if (identity.error) throw new Error(identity.error.message);
+  if (identity.error) throw telegramStageError("identidade", identity.error);
   if (!identity.data) return { reply: LINK_HELP };
 
   const companyId = identity.data.company_id as string;
@@ -206,18 +220,22 @@ export async function handleFinanceTelegram(input: {
   }
 
   // 3) Rascunho pendente deste canal (confirmação/pergunta em aberto).
-  const active = await db
+  // Sem filtro JSON no PostgREST (draft->>channel): busca os recentes e
+  // filtra o canal aqui, igual ao caminho do WhatsApp, que não usa JSON.
+  const recent = await db
     .from("marcia_ai_command")
     .select("*")
     .eq("company_id", companyId)
     .eq("user_id", userId)
-    .eq("draft->>channel", "telegram")
     .in("status", ["question", "ready"])
     .gte("updated_at", new Date(Date.now() - 24 * 60 * 60_000).toISOString())
     .order("updated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (active.error) throw new Error(active.error.message);
+    .limit(10);
+  if (recent.error) throw telegramStageError("rascunho-pendente", recent.error);
+  const active = {
+    data:
+      (recent.data || []).find((row: any) => row?.draft?.channel === "telegram") || null,
+  };
   const lower = fold(message);
 
   if (active.data && /^(cancelar|cancela|nao)$/.test(lower)) {
@@ -253,7 +271,7 @@ export async function handleFinanceTelegram(input: {
       result: null,
       error_message: null,
     });
-    if (saved.error) throw new Error(saved.error.message);
+    if (saved.error) throw telegramStageError("salvar-rascunho", saved.error);
     return { reply };
   }
 
@@ -444,7 +462,7 @@ async function executeTelegramDraft(db: any, companyId: string, userId: string, 
     .eq("status", "ready")
     .select("id")
     .maybeSingle();
-  if (claimed.error) throw new Error(claimed.error.message);
+  if (claimed.error) throw telegramStageError("claim", claimed.error);
   if (!claimed.data) return "Esse lançamento já foi processado.";
 
   const type = draft.intent === "record_income" ? "receita" : "despesa";
@@ -484,7 +502,7 @@ async function executeTelegramDraft(db: any, companyId: string, userId: string, 
       .update({ status: "failed", error_message: String(saved.error.message).slice(0, 500) })
       .eq("company_id", companyId)
       .eq("id", command.id);
-    throw new Error(saved.error.message);
+    throw telegramStageError("salvar-lancamento", saved.error);
   }
   const kind =
     type === "receita" ? "Receita" : status === "pendente" ? "Conta a pagar" : "Despesa";

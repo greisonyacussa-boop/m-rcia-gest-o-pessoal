@@ -67,3 +67,34 @@ describe("lançamentos do Telegram usam o caminho determinístico do painel", ()
     expect(parseSimpleFinanceCommand("parcelei a TV em 10x de 200", categories, today)).toBeNull();
   });
 });
+
+describe("erro de lançamento do Telegram (26/12/2026)", () => {
+  test("falha no seed de categorias não derruba o lançamento", async () => {
+    const { handleFinanceTelegram, telegramStageError } = await import(
+      "../src/lib/finance-telegram.server"
+    );
+    expect((telegramStageError("categorias", new Error("x")) as any).stage).toBe("categorias");
+    const chain = (table: string): any => {
+      const c: any = {};
+      for (const m of ["select", "eq", "neq", "in", "gte", "order", "limit", "update", "upsert", "insert"])
+        c[m] = () => c;
+      c.maybeSingle = async () =>
+        table === "fin_telegram_identity"
+          ? { data: { id: "i1", company_id: "comp1", user_id: "user1", active: true }, error: null }
+          : { data: null, error: null };
+      c.then = (resolve: any) =>
+        resolve(
+          table === "fin_categoria"
+            ? { data: [{ id: categories[0].id, nome: "Educação", tipo: "despesa", cor: null }], error: null }
+            : { data: [], error: null },
+        );
+      return c;
+    };
+    const db: any = {
+      from: (table: string) => chain(table),
+      rpc: async () => ({ data: null, error: { message: "permission denied for function" } }),
+    };
+    const result = await handleFinanceTelegram({ db, chatId: 123, message: "20 escola" });
+    expect(result.reply).toContain("Como essa movimentação foi paga?");
+  });
+});
