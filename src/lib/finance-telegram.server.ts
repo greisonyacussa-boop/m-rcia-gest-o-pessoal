@@ -27,8 +27,11 @@ import {
 } from "./finance-category-confirmation";
 import { validateFinanceCategoryDraft } from "./finance-category-rules";
 import {
+  buildLearnedFinanceCategories,
+  inferFinanceCategory,
   parseDescriptionOnlyFinanceCommand,
   parseSimpleFinanceCommand,
+  type LearnedFinanceCategory,
   type LocalFinanceDraft,
 } from "./finance-local-parse";
 import {
@@ -290,6 +293,42 @@ async function loadCategories(db: any, companyId: string) {
   })) as FinanceCategoryOption[];
 }
 
+/**
+ * Aprendizado de categoria pelo histórico salvo: descrição que o usuário
+ * já categorizou uma vez não vira pergunta de novo. Best-effort — falha
+ * aqui só volta ao comportamento de perguntar, nunca derruba o lançamento.
+ */
+async function loadLearnedCategories(
+  db: any,
+  companyId: string,
+): Promise<LearnedFinanceCategory[]> {
+  try {
+    const result = await db
+      .from("fin_lancamento")
+      .select("descricao,categoria_id,tipo,forma_pagamento")
+      .eq("company_id", companyId)
+      .not("categoria_id", "is", null)
+      .neq("status", "cancelado")
+      .order("created_at", { ascending: false })
+      .limit(300);
+    if (result.error) {
+      console.error("[telegram:categorias-aprendidas]", result.error.message);
+      return [];
+    }
+    return buildLearnedFinanceCategories(
+      (result.data || []).map((row: any) => ({
+        description: row.descricao,
+        categoryId: row.categoria_id,
+        type: row.tipo,
+        paymentMethod: row.forma_pagamento,
+      })),
+    );
+  } catch (error: any) {
+    console.error("[telegram:categorias-aprendidas]", error?.message || error);
+    return [];
+  }
+}
+
 function preview(draft: TelegramDraft) {
   const kind =
     draft.intent === "record_income"
@@ -431,6 +470,7 @@ export async function handleFinanceTelegram(input: {
   }
 
   const categories = await loadCategories(db, companyId);
+  const learned = await loadLearnedCategories(db, companyId);
   const previous = active.data ? (active.data.draft as TelegramDraft) : null;
 
   async function saveTurn(draft: TelegramDraft, status: "question" | "ready", reply: string) {
@@ -609,14 +649,25 @@ export async function handleFinanceTelegram(input: {
           "Não consegui ler esse comprovante com segurança e nada foi salvo. Tenta outra foto com boa luz, ou escreve o lançamento (ex.: 20 escola).",
       };
     }
+    if (!draft.categoryId) {
+      const inferred = inferFinanceCategory(
+        `${draft.summary} ${message}`,
+        categories,
+        draft.type,
+        learned,
+      );
+      if (inferred) {
+        draft = { ...draft, categoryId: inferred.id, categoryName: inferred.name };
+      }
+    }
     return confirmOrAsk(draft, "Li o comprovante. Confira antes de eu registrar:");
   }
 
   // 6) Lançamento novo pelo caminho determinístico do painel.
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const local =
-    parseSimpleFinanceCommand(message, categories, today) ||
-    parseDescriptionOnlyFinanceCommand(message, categories, today);
+    parseSimpleFinanceCommand(message, categories, today, learned) ||
+    parseDescriptionOnlyFinanceCommand(message, categories, today, learned);
   if (!local) {
     return {
       reply:
@@ -626,7 +677,10 @@ export async function handleFinanceTelegram(input: {
   }
   const draft: TelegramDraft = {
     ...local,
-    paymentMethod: resolveExplicitFinancePaymentMethod(message, null),
+    paymentMethod:
+      resolveExplicitFinancePaymentMethod(message, null) ||
+      (local.paymentMethod as FinancePaymentMethod | null) ||
+      null,
     channel: "telegram",
   };
   return confirmOrAsk(draft, "Entendi. Confira antes de eu registrar:");
