@@ -76,20 +76,16 @@ function fold(value: unknown) {
 }
 
 const LINK_HELP =
-  "Oi! Eu sou a MárcIA. Para registrar por aqui, primeiro vincule sua conta: abra o painel, entre em Conexão > Telegram, gere o código e me envie /start CODIGO (vale por 15 minutos). Nunca me envie e-mail ou senha por aqui.\n\nPainel: " +
+  "Oi! Eu sou a MárcIA. Para registrar por aqui, primeiro vincule sua conta: abra o painel, entre em Ajustes > Canais > Telegram, gere o código e me envie /start CODIGO (vale por 15 minutos). Nunca me envie e-mail ou senha por aqui.\n\nPainel: " +
   MARCIA_PANEL_URL;
 
 const HELP =
   "Pode mandar do seu jeito, por exemplo:\n• 20 escola\n• 250 salário dia 16\n• conta de luz 180 dia 25\n\nEu confirmo com você antes de salvar. Para o resto, abra o painel: " +
   MARCIA_PANEL_URL;
 
-async function telegramEnabled(db: any, companyId: string) {
-  const result = await db.rpc("company_has_plan_feature", {
-    _company_id: companyId,
-    _feature: "automacoes",
-  });
-  if (result.error) throw new Error(result.error.message);
-  return result.data === true;
+async function telegramEnabled(_db: any, _companyId: string) {
+  // Telegram faz parte do plano único atual: sem gate de automações/Pro.
+  return true;
 }
 
 async function loadCategories(db: any, companyId: string) {

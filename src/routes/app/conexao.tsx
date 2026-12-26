@@ -133,7 +133,7 @@ function ConexaoPage() {
 
   if (!plan.loading && !plan.features.automacoes) {
     return (
-      <div className="mx-auto max-w-3xl pb-10">
+      <div className="mx-auto max-w-3xl space-y-6 pb-10">
         <Card className="overflow-hidden rounded-[30px] border-violet-200 shadow-[var(--shadow-card)]">
           <div className="bg-gradient-to-br from-[#170c25] via-[#2b1045] to-violet-700 p-7 text-white sm:p-10">
             <div className="text-[10px] font-black uppercase tracking-[.18em] text-violet-200">
@@ -154,6 +154,7 @@ function ConexaoPage() {
             </Button>
           </div>
         </Card>
+        <TelegramConnectionCard companyId={companyId} />
       </div>
     );
   }

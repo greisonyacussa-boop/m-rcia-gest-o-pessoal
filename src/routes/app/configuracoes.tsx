@@ -23,6 +23,7 @@ import {
   MessageCircle,
   Shield,
   SlidersHorizontal,
+  Send,
   Smartphone,
   Target,
 } from "lucide-react";
@@ -365,7 +366,7 @@ function ConfigPage() {
         </TabsContent>
 
         <TabsContent value="canais" className="mt-5">
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
             <ChannelCard
               icon={Smartphone}
               title="Neste aplicativo"
@@ -384,6 +385,14 @@ function ConfigPage() {
               action="Ativar meu celular"
             />
             <ChannelCard
+              icon={Send}
+              title="Telegram"
+              status="Novo"
+              description="Registre gastos e contas mandando mensagem para o bot @marcia_financeira_bot. Gere o código e vincule em 1 minuto."
+              to="/app/conexao"
+              action="Vincular meu Telegram"
+            />
+            <ChannelCard
               icon={CalendarDays}
               title="Calendário e lembretes"
               status="Já está pronto"
@@ -398,7 +407,7 @@ function ConfigPage() {
               Um financeiro, vários caminhos de entrada
             </h2>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-              Tudo que você registra no app ou envia pelo WhatsApp atualiza a mesma visão do mês.
+              Tudo que você registra no app, pelo Telegram ou pelo WhatsApp atualiza a mesma visão do mês.
               Você não precisa escolher um canal definitivo.
             </p>
           </Card>
