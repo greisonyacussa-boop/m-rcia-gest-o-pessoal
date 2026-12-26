@@ -359,3 +359,43 @@ describe("categoria óbvia e aprendizado (relato 2026-12-26)", () => {
     expect(inferFinanceCategory("Loja desconhecida", padrao, "despesa")).toBeNull();
   });
 });
+
+
+describe("frase natural e categoria personalizada (relato 2026-12-26 19:06)", () => {
+  // Painel do dono: Alimentação é só mercado; Ifood é categoria própria.
+  const dele = [
+    { id: "c1", name: "Alimentação", type: "despesa" as const },
+    { id: "c2", name: "Ifood", type: "despesa" as const },
+    { id: "c3", name: "Saúde", type: "despesa" as const },
+    { id: "c4", name: "Transporte", type: "despesa" as const },
+  ];
+  const hoje = "2026-12-26";
+
+  test("frase exata do print: Gostei 50 no ifood pix hoje", () => {
+    const draft = parseSimpleFinanceCommand("Gostei 50 no ifood pix hoje", dele, hoje);
+    expect(draft?.intent).toBe("record_expense");
+    expect(draft?.amountCents).toBe(5000);
+    expect(draft?.summary).toBe("Ifood");
+    expect(draft?.categoryName).toBe("Ifood");
+    expect(draft?.date).toBe(hoje);
+  });
+
+  test("variações naturais com verbo, preposição, pagamento e data", () => {
+    expect(parseSimpleFinanceCommand("gastei 50 no ifood pix hoje", dele, hoje)?.categoryName).toBe("Ifood");
+    expect(parseSimpleFinanceCommand("paguei 50 reais no ifood no pix ontem", dele, hoje)?.date).toBe("2026-12-25");
+    expect(parseSimpleFinanceCommand("comprei 30 de remédio na drogaria pix", dele, hoje)?.categoryName).toBe("Saúde");
+    expect(parseSimpleFinanceCommand("gastei 100 em supermercado dinheiro hoje", dele, hoje)?.categoryName).toBe("Alimentação");
+    expect(parseSimpleFinanceCommand("paguei 25 no uber pix hoje", dele, hoje)?.categoryName).toBe("Transporte");
+  });
+
+  test("50 ifood cai na categoria personalizada Ifood, não em Alimentação", () => {
+    expect(parseSimpleFinanceCommand("50 ifood", dele, hoje)?.categoryName).toBe("Ifood");
+    // Sem categoria Ifood no cadastro, o mapa genérico continua valendo.
+    const semIfood = dele.filter((c) => c.name !== "Ifood");
+    expect(parseSimpleFinanceCommand("50 ifood", semIfood, hoje)?.categoryName).toBe("Alimentação");
+  });
+
+  test("gostei sem valor continua conversa, não lançamento", () => {
+    expect(parseSimpleFinanceCommand("gostei do ifood", dele, hoje)).toBeNull();
+  });
+});

@@ -46,6 +46,10 @@ const AI_ONLY =
 
 const EXPENSE_VERB =
   /\b(gastei|paguei|comprei|desembolsei|torrei|gastando|pagando)\b/;
+// "gostei" é erro de digitação comum de "gastei" (relato 26/12/2026:
+// "Gostei 50 no ifood pix hoje"). Só vale como gasto no parse com valor
+// obrigatório; sem valor, "gostei do ifood" continua conversa.
+const EXPENSE_TYPO_VERB = /\bgostei\b/;
 const INCOME_VERB =
   /\b(recebi|ganhei|entrou|caiu|vendi|faturei|recebendo)\b/;
 
@@ -116,7 +120,7 @@ export function financeCategoryLearningKey(description: string): string {
   return fold(String(description || ""))
     .replace(/(?:r\$\s*)?\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?/g, " ")
     .replace(
-      /\b(gastei|paguei|comprei|recebi|ganhei|entrou|caiu|vendi|faturei|desembolsei|torrei)\b/g,
+      /\b(gastei|gostei|paguei|comprei|recebi|ganhei|entrou|caiu|vendi|faturei|desembolsei|torrei)\b/g,
       " ",
     )
     .replace(/\b(dia\s+\d{1,2}|hoje|ontem|anteontem)\b/g, " ")
@@ -330,7 +334,7 @@ export function parsePureFinanceIntent(
 function summaryFrom(message: string, fallback: string): string {
   const cleaned = message
     .replace(/(?:r\$\s*)?\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?/g, " ")
-    .replace(/\b(gastei|paguei|comprei|recebi|ganhei|entrou|caiu|vendi|faturei|desembolsei)\b/gi, " ")
+    .replace(/\b(gastei|gostei|paguei|comprei|recebi|ganhei|entrou|caiu|vendi|faturei|desembolsei)\b/gi, " ")
     .replace(/\b(pix|transferencia|transferência)\s+(recebido|recebida)\b/gi, "$1 $2")
     .replace(/\b(dia\s+\d{1,2}|hoje|ontem|anteontem)\b/gi, " ")
     .replace(/\b(no|na|pelo|pela|via|com|de|do|da|em)\s+(cartao|cartão|pix|dinheiro|boleto|transferencia|transferência|credito|crédito|debito|débito)\b/gi, " ")
@@ -338,6 +342,7 @@ function summaryFrom(message: string, fallback: string): string {
     .replace(/\b(reais|conto|contos)\b/gi, " ")
     .replace(/\s+/g, " ")
     .replace(/^[\s,.-]+|[\s,.-]+$/g, "")
+    .replace(/^(?:no|na|em|de|do|da)\s+/i, "")
     .trim();
   const summary = cleaned.length >= 3 ? cleaned : fallback;
   return summary.charAt(0).toUpperCase() + summary.slice(1, 240);
@@ -365,31 +370,62 @@ function resolveLocalCategory(
       if (category) return category;
     }
   }
-  // 2) Mapa determinístico de estabelecimentos/palavras comuns.
-  const candidates = new Map<string, LocalFinanceCategory>();
-  let unresolvedHint = false;
-  const hintWord = (name: string, hint: string) => fold(name).includes(hint);
-  for (const [pattern, alternatives] of CATEGORY_HINTS) {
-    if (!pattern.test(text)) continue;
-    let resolved = false;
-    for (const hint of alternatives) {
-      const matches = categories.filter(
-        (row) => row.type === type && hintWord(row.name, hint),
-      );
-      if (matches.length === 0) continue;
-      for (const match of matches) candidates.set(match.id, match);
-      resolved = true;
-      break;
-    }
-    if (!resolved) unresolvedHint = true;
-  }
-  for (const row of categories) {
-    if (row.type !== type) continue;
+  // 2) Categoria personalizada do usuário com o nome citado na frase
+  // vence o mapa genérico. Relato 26/12/2026: no painel do dono,
+  // Alimentação é só mercado e existe categoria "Ifood" para lanche —
+  // "50 ifood" tem que cair em Ifood, nunca forçar Alimentação.
+  const exact = categories.filter((row) => {
+    if (row.type !== type) return false;
     const name = fold(row.name).trim();
-    if (name.length < 4) continue;
+    if (name.length < 4) return false;
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(`\\b${escaped}\\b`).test(text)) candidates.set(row.id, row);
+    return new RegExp(`\\b${escaped}\\b`).test(text);
+  });
+  if (exact.length > 1) return null;
+  // 3) Mapa determinístico de estabelecimentos/palavras comuns.
+  const hintCandidates = (value: string) => {
+    const candidates = new Map<string, LocalFinanceCategory>();
+    let unresolvedHint = false;
+    const hintWord = (name: string, hint: string) => fold(name).includes(hint);
+    for (const [pattern, alternatives] of CATEGORY_HINTS) {
+      if (!pattern.test(value)) continue;
+      let resolved = false;
+      for (const hint of alternatives) {
+        const matches = categories.filter(
+          (row) => row.type === type && hintWord(row.name, hint),
+        );
+        if (matches.length === 0) continue;
+        for (const match of matches) candidates.set(match.id, match);
+        resolved = true;
+        break;
+      }
+      if (!resolved) unresolvedHint = true;
+    }
+    return { candidates, unresolvedHint };
+  };
+  if (exact.length === 1) {
+    // A personalizada vence o hint da própria palavra ("ifood" ->
+    // Alimentação), mas outro estabelecimento na frase continua ambíguo
+    // ("mercado e farmácia" pergunta, não chuta Mercado).
+    const name = fold(exact[0].name).trim();
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rest = text.replace(new RegExp(`\\b${escaped}\\b`, "g"), " ");
+    const other = hintCandidates(rest);
+    // Outra categoria cujo nome contém o nome exato ("Mercado" x
+    // "Mercado Livre") mantém a ambiguidade antiga: pergunta.
+    const nameClash = categories.some(
+      (row) =>
+        row.type === type &&
+        row.id !== exact[0].id &&
+        fold(row.name).trim() !== name &&
+        fold(row.name).includes(name),
+    );
+    const conflicts =
+      nameClash ||
+      [...other.candidates.values()].some((row) => row.id !== exact[0].id);
+    return !other.unresolvedHint && !conflicts ? exact[0] : null;
   }
+  const { candidates, unresolvedHint } = hintCandidates(text);
   return !unresolvedHint && candidates.size === 1
     ? [...candidates.values()][0]
     : null;
@@ -603,7 +639,7 @@ export function parseSimpleFinanceCommand(
   const bill = parseBillCommand(message, text, categories, todayIso, learned);
   if (bill) return bill;
   if (AI_ONLY.test(text)) return null;
-  const hasExpenseVerb = EXPENSE_VERB.test(text);
+  const hasExpenseVerb = EXPENSE_VERB.test(text) || EXPENSE_TYPO_VERB.test(text);
   const hasIncomeVerb = INCOME_VERB.test(text);
   if (hasExpenseVerb && hasIncomeVerb) return null; // os dois: ambíguo
   // Sem verbo, só shorthand inequívoco ("20 escola", "250 salário dia 16").
