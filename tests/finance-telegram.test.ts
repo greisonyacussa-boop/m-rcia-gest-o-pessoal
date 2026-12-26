@@ -1,0 +1,69 @@
+import { describe, expect, test } from "bun:test";
+import {
+  hashTelegramPairingCode,
+  isTelegramStartCommand,
+  parseTelegramLinkCode,
+} from "../src/lib/finance-telegram.server";
+import { parseSimpleFinanceCommand } from "../src/lib/finance-local-parse";
+
+const categories = [
+  { id: "11111111-1111-1111-1111-111111111111", name: "Educação", type: "despesa" as const },
+  { id: "22222222-2222-2222-2222-222222222222", name: "Salário", type: "receita" as const },
+  { id: "33333333-3333-3333-3333-333333333333", name: "Moradia", type: "despesa" as const },
+];
+const today = "2026-12-26";
+
+describe("vínculo do Telegram", () => {
+  test("aceita /start CODIGO, VINCULAR CODIGO e código solto", () => {
+    expect(parseTelegramLinkCode("/start 12345678")).toBe("12345678");
+    expect(parseTelegramLinkCode("vincular 87654321")).toBe("87654321");
+    expect(parseTelegramLinkCode(" 11223344 ")).toBe("11223344");
+  });
+
+  test("não aceita e-mail, senha nem texto qualquer como código", () => {
+    expect(parseTelegramLinkCode("meu@email.com")).toBeNull();
+    expect(parseTelegramLinkCode("/start")).toBeNull();
+    expect(parseTelegramLinkCode("20 escola")).toBeNull();
+    expect(parseTelegramLinkCode("1234567")).toBeNull();
+    expect(parseTelegramLinkCode("123456789")).toBeNull();
+  });
+
+  test("hash do código é estável e não guarda o código puro", () => {
+    const hash = hashTelegramPairingCode("12345678");
+    expect(hash).toBe(hashTelegramPairingCode("12345678"));
+    expect(hash).not.toContain("12345678");
+    expect(hash).toHaveLength(64);
+  });
+
+  test("/start sem código é comando de ajuda, não lançamento", () => {
+    expect(isTelegramStartCommand("/start")).toBe(true);
+    expect(isTelegramStartCommand("20 escola")).toBe(false);
+  });
+});
+
+describe("lançamentos do Telegram usam o caminho determinístico do painel", () => {
+  test("'20 escola' vira despesa com categoria", () => {
+    const draft = parseSimpleFinanceCommand("20 escola", categories, today);
+    expect(draft?.intent).toBe("record_expense");
+    expect(draft?.amountCents).toBe(2000);
+    expect(draft?.categoryName).toBe("Educação");
+  });
+
+  test("'250 salário dia 16' vira receita", () => {
+    const draft = parseSimpleFinanceCommand("250 salário dia 16", categories, today);
+    expect(draft?.intent).toBe("record_income");
+    expect(draft?.amountCents).toBe(25000);
+  });
+
+  test("'conta de luz 180 dia 25' vira conta a pagar pendente", () => {
+    const draft = parseSimpleFinanceCommand("conta de luz 180 dia 25", categories, today);
+    expect(draft?.intent).toBe("create_bill");
+    expect(draft?.paymentStatus).toBe("pending");
+    expect(draft?.amountCents).toBe(18000);
+  });
+
+  test("caso complexo não fecha localmente (bot pede o painel, sem IA)", () => {
+    expect(parseSimpleFinanceCommand("quanto gastei esse mês?", categories, today)).toBeNull();
+    expect(parseSimpleFinanceCommand("parcelei a TV em 10x de 200", categories, today)).toBeNull();
+  });
+});
