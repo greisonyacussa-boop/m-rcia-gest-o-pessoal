@@ -60,11 +60,14 @@ async function handleTelegramWebhook(request: Request) {
     });
     await sendTelegramMessage(chatId, result.reply);
   } catch (error: any) {
-    console.error("[telegram-webhook]", error?.message || error);
+    // Log com etapa e causa; no chat vai só o código da etapa, sem detalhe
+    // interno, para o print identificar a camada que falhou.
+    const stage = String(error?.stage || "webhook").replace(/[^a-z0-9-]/gi, "");
+    console.error(`[telegram-webhook:${stage}]`, error?.message || error);
     try {
       await sendTelegramMessage(
         chatId,
-        "Deu um erro aqui e nada foi salvo. Tenta de novo ou abre o painel: https://marcia.ultraviews.com.br/app/marcia",
+        `Deu um erro aqui e nada foi salvo (código: ${stage}). Tenta de novo ou abre o painel: https://marcia.ultraviews.com.br/app/marcia`,
       );
     } catch {
       // Se nem o aviso sai, o log acima já registra a falha.
