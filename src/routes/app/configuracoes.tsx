@@ -196,9 +196,9 @@ function ConfigPage() {
 
         <TabsContent value="experiencia" className="mt-5">
           <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
-            <Card className="space-y-6 rounded-[28px] border-violet-100 p-5 shadow-[var(--shadow-card)] sm:p-7">
+            <Card className="space-y-6 rounded-[28px] border-violet-100 p-5 shadow-[var(--shadow-card)] dark:border-violet-500/25 sm:p-7">
               <div className="flex items-start gap-3">
-                <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-violet-100 text-violet-700">
+                <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
                   <SlidersHorizontal className="size-5" />
                 </div>
                 <div>
@@ -237,12 +237,12 @@ function ConfigPage() {
                       onClick={() =>
                         setExperience((current) => ({ ...current, primary_goal: value }))
                       }
-                      className={`rounded-2xl border p-4 text-left transition ${experience.primary_goal === value ? "border-violet-500 bg-violet-50 ring-2 ring-violet-100" : "border-border hover:border-violet-200"}`}
+                      className={`rounded-2xl border p-4 text-left transition ${experience.primary_goal === value ? "border-violet-500 bg-violet-50 ring-2 ring-violet-100 dark:bg-violet-500/15 dark:ring-violet-500/25" : "border-border hover:border-violet-200"}`}
                     >
                       <span className="flex items-center justify-between font-black">
                         {title}
                         {experience.primary_goal === value && (
-                          <Check className="size-4 text-violet-600" />
+                          <Check className="size-4 text-violet-600 dark:text-violet-300" />
                         )}
                       </span>
                       <span className="mt-1 block text-xs leading-5 text-muted-foreground">
@@ -269,7 +269,7 @@ function ConfigPage() {
                           assistant_style: value as typeof current.assistant_style,
                         }))
                       }
-                      className={`rounded-xl border px-3 py-3 text-sm font-bold ${experience.assistant_style === value ? "border-violet-500 bg-violet-50 text-violet-800" : "border-border"}`}
+                      className={`rounded-xl border px-3 py-3 text-sm font-bold ${experience.assistant_style === value ? "border-violet-500 bg-violet-50 text-violet-800 dark:bg-violet-500/15 dark:text-violet-200" : "border-border"}`}
                     >
                       {title}
                     </button>
@@ -279,7 +279,7 @@ function ConfigPage() {
               <label className="block">
                 <span className="flex items-center justify-between text-sm font-bold">
                   Avisar quando usar o orçamento
-                  <b className="text-violet-700">{experience.alert_budget_percent}%</b>
+                  <b className="text-violet-700 dark:text-violet-300">{experience.alert_budget_percent}%</b>
                 </span>
                 <input
                   type="range"
@@ -337,7 +337,7 @@ function ConfigPage() {
               <Button
                 onClick={saveExperience}
                 disabled={savingExperience}
-                className="h-11 w-full rounded-xl bg-violet-700 hover:bg-violet-800"
+                className="h-11 w-full rounded-xl bg-violet-700 text-white hover:bg-violet-800"
               >
                 {savingExperience ? <Loader2 className="animate-spin" /> : <Sparkles />}
                 Salvar minhas preferências
@@ -402,7 +402,7 @@ function ConfigPage() {
               ready
             />
           </div>
-          <Card className="mt-5 rounded-[24px] border-violet-100 bg-violet-50/60 p-5">
+          <Card className="mt-5 rounded-[24px] border-violet-100 bg-violet-50/60 p-5 dark:border-violet-500/25 dark:bg-violet-500/10">
             <h2 className="font-display text-lg font-black">
               Um financeiro, vários caminhos de entrada
             </h2>
@@ -526,15 +526,15 @@ function ChannelCard({
   ready?: boolean;
 }) {
   return (
-    <Card className="flex min-h-64 flex-col rounded-[26px] border-violet-100 p-5 shadow-[var(--shadow-card)]">
+    <Card className="flex min-h-64 flex-col rounded-[26px] border-violet-100 p-5 shadow-[var(--shadow-card)] dark:border-violet-500/25">
       <div className="flex items-start justify-between gap-3">
-        <span className="grid size-11 place-items-center rounded-2xl bg-violet-100 text-violet-700">
+        <span className="grid size-11 place-items-center rounded-2xl bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
           <Icon className="size-5" />
         </span>
         <Badge
           className={
             ready
-              ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-100"
+              ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/15"
               : "bg-muted text-muted-foreground hover:bg-muted"
           }
         >
@@ -684,7 +684,7 @@ function PlanoCard({ company, sub }: { company: any; sub: any }) {
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">Plano atual</h2>
           {isActive ? (
-            <Badge className="bg-emerald-600">Ativo</Badge>
+            <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">Ativo</Badge>
           ) : isTrial ? (
             <Badge variant={isExpired ? "destructive" : "secondary"}>
               {isExpired ? "Trial expirado" : "Em teste"}
