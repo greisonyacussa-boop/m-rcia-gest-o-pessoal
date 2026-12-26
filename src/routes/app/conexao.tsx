@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { TelegramConnectionCard } from "@/components/finance/telegram-connection-card";
 import { brandedRouteHead } from "@/config/brand";
 import { useBrand } from "@/contexts/brand-context";
 import { usePlanFeatures } from "@/hooks/use-plan-features";
@@ -315,6 +316,8 @@ function ConexaoPage() {
           )}
         </div>
       </Card>
+
+      <TelegramConnectionCard companyId={companyId} />
 
       <div className="grid gap-4 sm:grid-cols-3">
         {[
