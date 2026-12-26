@@ -446,6 +446,48 @@ async function createTelegramCategory(
   };
 }
 
+/**
+ * Insert espelhando o caminho do painel (finance-command.functions.ts),
+ * que salva de verdade: fonte "ia" - o conjunto aceito e manual/ia/
+ * whatsapp (finance-dashboard.functions.ts) e "telegram" derrubava o
+ * insert no banco (teste real 26/12/2026, codigo salvar-lancamento).
+ * O canal fica em metadata.channel, sem coluna/constraint nova.
+ */
+export function buildTelegramLancamentoInsert(input: {
+  companyId: string;
+  userId: string;
+  commandId: string;
+  draft: TelegramDraft;
+  type: "receita" | "despesa";
+  status: "pago" | "pendente";
+  date: string;
+  originalInput: string | null;
+}) {
+  const { draft, type, status, date } = input;
+  const cardPending = type === "despesa" && draft.paymentMethod === "cartao";
+  return {
+    company_id: input.companyId,
+    tipo: type,
+    descricao: draft.summary,
+    valor_cents: draft.amountCents,
+    categoria_id: draft.categoryId || null,
+    conta_id: null,
+    forma_pagamento: draft.paymentMethod || null,
+    metadata: financeCardTransactionMetadata(type, draft.paymentMethod, {
+      channel: "telegram",
+    }),
+    status,
+    vencimento: date,
+    pago_em: cardPending ? null : status === "pago" ? date : null,
+    competencia: date,
+    ocorrido_em: `${date}T12:00:00-03:00`,
+    fonte: "ia",
+    original_input: input.originalInput,
+    ai_command_id: input.commandId,
+    created_by: input.userId,
+  };
+}
+
 async function executeTelegramDraft(db: any, companyId: string, userId: string, command: any) {
   const draft = command.draft as TelegramDraft;
   if (!draft.amountCents || !draft.summary) {
@@ -470,39 +512,33 @@ async function executeTelegramDraft(db: any, companyId: string, userId: string, 
     draft.intent === "create_bill" || draft.paymentStatus === "pending" ? "pendente" : "pago";
   const date =
     draft.date || new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
-  const cardPending = type === "despesa" && draft.paymentMethod === "cartao";
   const saved = await db
     .from("fin_lancamento")
-    .insert({
-      company_id: companyId,
-      tipo: type,
-      descricao: draft.summary,
-      valor_cents: draft.amountCents,
-      categoria_id: draft.categoryId || null,
-      conta_id: null,
-      forma_pagamento: draft.paymentMethod || null,
-      metadata: financeCardTransactionMetadata(type, draft.paymentMethod),
-      status,
-      vencimento: date,
-      pago_em: cardPending ? null : status === "pago" ? date : null,
-      competencia: date,
-      ocorrido_em: `${date}T12:00:00-03:00`,
-      fonte: "telegram",
-      original_input:
-        command.messages?.find((entry: any) => entry.role === "user")?.content || null,
-      ai_command_id: command.id,
-      created_by: userId,
-      contato_numero: null,
-    })
+    .insert(
+      buildTelegramLancamentoInsert({
+        companyId,
+        userId,
+        commandId: command.id,
+        draft,
+        type,
+        status,
+        date,
+        originalInput:
+          command.messages?.find((entry: any) => entry.role === "user")?.content || null,
+      }),
+    )
     .select("id")
     .single();
   if (saved.error) {
+    // Volta para "ready": o rascunho continua confirmavel depois da
+    // correcao, sem a pessoa precisar mandar o lancamento de novo.
     await db
       .from("marcia_ai_command")
-      .update({ status: "failed", error_message: String(saved.error.message).slice(0, 500) })
+      .update({ status: "ready", error_message: String(saved.error.message).slice(0, 500) })
       .eq("company_id", companyId)
       .eq("id", command.id);
-    throw telegramStageError("salvar-lancamento", saved.error);
+    const code = saved.error.code ? `:${saved.error.code}` : "";
+    throw telegramStageError(`salvar-lancamento${code}`, saved.error);
   }
   const kind =
     type === "receita" ? "Receita" : status === "pendente" ? "Conta a pagar" : "Despesa";
