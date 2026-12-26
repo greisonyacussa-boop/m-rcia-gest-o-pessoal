@@ -384,15 +384,17 @@ export function FinanceLanding({
           <div className="ml-auto flex items-center gap-1.5 lg:ml-8">
             <a
               href={loginHref}
-              className="hidden rounded-xl px-3 py-2 text-[13px] font-extrabold text-white/68 transition hover:bg-white/5 hover:text-white sm:block"
+              className="inline-flex h-10 items-center rounded-xl border border-white/15 px-3 text-[13px] font-extrabold text-white/85 transition hover:bg-white/5 hover:text-white"
             >
               Entrar
             </a>
             <a
               href={MARCIA_CHECKOUT_URL}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-white px-4 text-[13px] font-black text-violet-800 transition hover:-translate-y-0.5"
+              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl bg-white px-3 text-[13px] font-black text-violet-800 transition hover:-translate-y-0.5 sm:px-4"
             >
-              Assinar por R$ 19,90/mês <ArrowRight className="size-3.5" />
+              <span className="sm:hidden">Assinar R$ 19,90</span>
+              <span className="hidden sm:inline">Assinar por R$ 19,90/mês</span>
+              <ArrowRight className="size-3.5" />
             </a>
           </div>
         </nav>
