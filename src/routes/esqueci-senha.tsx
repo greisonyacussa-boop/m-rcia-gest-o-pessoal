@@ -18,6 +18,7 @@ export const Route = createFileRoute("/esqueci-senha")({
 function Page() {
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
+  const [sent, setSent] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -32,6 +33,7 @@ function Page() {
     setLoading(false);
     if (error)
       return toast.error("Não foi possível enviar o link agora. Tente novamente em instantes.");
+    setSent(true);
     toast.success("Se este e-mail existir, enviamos um link de recuperação.");
   }
 
@@ -54,11 +56,18 @@ function Page() {
               onBlur={() => setEmail((current) => normalizeEmail(current))}
               placeholder="voce@exemplo.com"
               required
+              className="h-11"
             />
           </div>
-          <Button type="submit" disabled={loading} className="w-full">
-            {loading ? "Enviando…" : "Enviar link"}
+          <Button type="submit" disabled={loading} className="w-full h-11">
+            {loading ? "Enviando…" : sent ? "Reenviar link" : "Enviar link"}
           </Button>
+          {sent && (
+            <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm text-foreground">
+              Se este e-mail tiver conta, o link de recuperação já foi enviado.
+              Confira a caixa de entrada e também o spam/lixo eletrônico.
+            </p>
+          )}
         </form>
         <div className="mt-4 text-center text-sm">
           <Link to="/entrar" className="text-muted-foreground hover:underline">
