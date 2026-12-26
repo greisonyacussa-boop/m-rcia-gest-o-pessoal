@@ -11,12 +11,7 @@ function validateCompany(input: { companyId: string }) {
 async function authorize(context: any, companyId: string) {
   const { requireCompanyMemberAccess } = await import("./company-admin-access.server");
   await requireCompanyMemberAccess(context.supabase, context.userId, companyId);
-  const { assertCompanyPlanFeature } = await import("./plan-limits.server");
-  await assertCompanyPlanFeature(
-    companyId,
-    "automacoes",
-    "O Telegram financeiro está disponível no plano Pro.",
-  );
+  // Telegram faz parte do plano único atual: sem gate de automações/Pro.
 }
 
 function botUsername() {
