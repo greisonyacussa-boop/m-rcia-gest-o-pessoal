@@ -70,36 +70,26 @@ type Props = {
   contactAddress?: string;
 };
 
+export const MARCIA_CHECKOUT_URL = "https://pay.cakto.com.br/z5975ei_1556279";
+const SUPPORT_WHATSAPP_URL = "https://wa.me/5521996946520";
+const SUPPORT_WHATSAPP_DISPLAY = "21 99694-6520";
+
 const FALLBACK_PLANS: FinancePlan[] = [
   {
-    slug: "starter",
-    name: "Basic",
-    price: "49",
-    description: "O essencial para organizar o mês sem planilha.",
+    slug: "marcia",
+    name: "MárcIA completa",
+    price: "19,90",
+    description:
+      "Plano único, sem pegadinha: tudo da MárcIA por R$ 19,90/mês. No checkout, o total é R$ 20,89/mês com a taxa de serviço.",
     features: [
-      "Dashboard financeiro",
-      "Comandos por voz e texto",
-      "Contas e cartões",
-      "Calendário e lembretes",
-      "Orçamentos básicos",
-      "Aplicativo instalável",
+      "Conversa com a IA dentro do painel: texto, voz e foto de comprovante",
+      "Confirmação antes de salvar — ela pergunta a categoria quando não tem certeza",
+      "Dashboard com saldo, entradas, saídas e categorias",
+      "Contas a pagar, calendário e lembretes de vencimento",
+      "Contas, cartões, metas e recorrências",
+      "Aplicativo instalável no celular e no computador",
+      "Garantia de 7 dias",
     ],
-    trialDays: 3,
-  },
-  {
-    slug: "pro",
-    name: "Pro",
-    price: "69",
-    description: "Para conversar com seu financeiro e automatizar a rotina.",
-    features: [
-      "Tudo do Basic",
-      "WhatsApp financeiro",
-      "Metas e recorrências",
-      "Relatórios inteligentes",
-      "Mais comandos com IA",
-      "Lembretes avançados",
-    ],
-    trialDays: 3,
     featured: true,
   },
 ];
@@ -118,12 +108,20 @@ const FAQS = [
     "Você informa uma conta futura por voz ou texto. Ela entra no calendário financeiro e aparece nos avisos antes do vencimento.",
   ],
   [
-    "Como funciona no WhatsApp?",
-    "No plano Pro, você conecta o canal configurado para a assistente e vincula seu celular. Só números autorizados acessam sua conta.",
+    "Onde eu converso com a MárcIA?",
+    "Dentro do painel dela, no celular ou no computador: você digita, manda áudio ou foto do comprovante e ela organiza. Não é pelo WhatsApp.",
   ],
   [
-    "Consigo usar sem WhatsApp?",
-    "Sim. Voz, texto e envio de comprovantes funcionam diretamente no aplicativo. O WhatsApp é um canal adicional do plano Pro.",
+    "Quanto custa e como pago?",
+    "Plano único de R$ 19,90/mês. No checkout da Cakto o total é R$ 20,89/mês com a taxa de serviço, e dá para pagar no Pix ou no cartão. A assinatura renova todo mês até você cancelar.",
+  ],
+  [
+    "Como acesso depois de pagar?",
+    "Use no checkout o mesmo e-mail da sua conta da MárcIA. É por esse e-mail que reconhecemos o pagamento e liberamos o acesso. Qualquer dúvida, chame no suporte pelo WhatsApp 21 99694-6520.",
+  ],
+  [
+    "Posso cancelar? E se eu não gostar?",
+    "Pode cancelar quando quiser, sem multa. E você tem garantia de 7 dias: se não gostar nos primeiros 7 dias, pede o reembolso pelo suporte.",
   ],
   [
     "Posso instalar no celular?",
@@ -271,14 +269,14 @@ const START_STEPS: Array<{ icon: LucideIcon; number: string; title: string; text
   {
     icon: CircleDollarSign,
     number: "01",
-    title: "Escolha seu plano",
-    text: "Basic para organizar no aplicativo ou Pro para incluir o WhatsApp financeiro.",
+    title: "Assine por R$ 19,90/mês",
+    text: "Plano único no checkout da Cakto, no Pix ou no cartão, com garantia de 7 dias.",
   },
   {
     icon: MessageCircle,
     number: "02",
-    title: "Conte a primeira movimentação",
-    text: "Fale, digite ou fotografe. A MárcIA pergunta somente o que estiver faltando.",
+    title: "Entre no painel e conte",
+    text: "Use o mesmo e-mail do pagamento, fale, digite ou fotografe. A MárcIA pergunta somente o que estiver faltando.",
   },
   {
     icon: ListChecks,
@@ -290,8 +288,6 @@ const START_STEPS: Array<{ icon: LucideIcon; number: string; title: string; text
 
 export function FinanceLanding({
   plans = FALLBACK_PLANS,
-  signupHref = "/entrar?modo=signup",
-  plansHref = "#planos",
   demoHref = "/demo",
   loginHref = "/entrar?modo=login",
   brandName = brand.name,
@@ -372,7 +368,7 @@ export function FinanceLanding({
               Recursos
             </a>
             <a href="#planos" className="transition hover:text-white">
-              Planos
+              Preço
             </a>
           </div>
 
@@ -384,10 +380,10 @@ export function FinanceLanding({
               Entrar
             </a>
             <a
-              href={plansHref}
+              href={MARCIA_CHECKOUT_URL}
               className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-white px-4 text-[13px] font-black text-violet-800 transition hover:-translate-y-0.5"
             >
-              Testar grátis <ArrowRight className="size-3.5" />
+              Assinar por R$ 19,90/mês <ArrowRight className="size-3.5" />
             </a>
           </div>
         </nav>
@@ -413,10 +409,10 @@ export function FinanceLanding({
               </p>
               <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start">
                 <a
-                  href={plansHref}
+                  href={MARCIA_CHECKOUT_URL}
                   className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-6 text-[14px] font-black shadow-[0_24px_55px_-20px_rgba(147,51,234,.9)] transition hover:-translate-y-0.5"
                 >
-                  Testar grátis{" "}
+                  Assinar por R$ 19,90/mês{" "}
                   <ArrowRight className="size-4 transition group-hover:translate-x-1" />
                 </a>
                 <a
@@ -428,7 +424,7 @@ export function FinanceLanding({
                 </a>
               </div>
               <div className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[12px] font-bold text-white/58 lg:justify-start">
-                {["Áudio, texto e foto", "Lembretes de contas", "Dashboard simples"].map((item) => (
+                {["Áudio, texto e foto no painel", "Lembretes de contas", "R$ 19,90/mês · garantia de 7 dias"].map((item) => (
                   <span key={item} className="inline-flex items-center gap-1.5">
                     <Check className="size-4 text-emerald-400" /> {item}
                   </span>
@@ -630,7 +626,7 @@ export function FinanceLanding({
             <Channel icon={MessageCircle}>Texto</Channel>
             <Channel icon={Camera}>Comprovante</Channel>
             <Channel icon={Smartphone}>Aplicativo</Channel>
-            <Channel icon={Zap}>WhatsApp no Pro</Channel>
+            <Channel icon={Zap}>Conversa no painel</Channel>
           </div>
         </section>
 
@@ -766,10 +762,49 @@ export function FinanceLanding({
               />
               <TrustCard
                 icon={ShieldCheck}
-                title="WhatsApp autorizado no Pro"
-                text="O canal financeiro aceita somente os celulares vinculados à conta."
+                title="Conversa dentro do painel"
+                text="Texto, voz e foto de comprovante direto no painel, no celular ou no computador. Sem depender de outro aplicativo."
               />
             </div>
+          </div>
+        </section>
+
+        <section id="quem-sou-eu" className="scroll-mt-20 bg-[#0c0712] px-5 py-14 text-white sm:py-16">
+          <div data-reveal className="mx-auto max-w-[900px]">
+            <Pill dark>
+              <Sparkles className="size-3.5" /> Quem sou eu
+            </Pill>
+            <h2 className="mt-4 font-display text-[clamp(2.15rem,3.8vw,3.45rem)] font-black leading-[.97] tracking-[-.055em]">
+              Eu criei a MárcIA para resolver o meu problema.
+            </h2>
+            <div className="mt-5 space-y-4 text-[15px] font-medium leading-7 text-white/62">
+              <p>
+                Sou o Gleysson, empreendedor digital. Trabalho há mais de 15 anos no ramo
+                digital, em home office — hoje vivo só de internet, com as contas em dia,
+                graças à internet e ao marketing digital. Comecei pelo YouTube, monetizei o
+                canal e depois fui para sites, fanpages, aplicativos, consultoria e afiliados.
+              </p>
+              <p>
+                No começo, muita gente duvidou: ouvi que não ia dar certo, que isso não era
+                trabalho. Não dei ouvido para ninguém, continuei nos meus projetos
+                devagarzinho, até fechar contratos e parcerias que pagam todo mês.
+              </p>
+              <p>
+                Por anos eu sofri com vários aplicativos e várias assinaturas para controlar o
+                dinheiro. Depois de muito estudo e pesquisa, criei os meus próprios projetos —
+                a MárcIA é um deles, e é a que eu uso todos os dias. Agora você pode usar a
+                mesma, sem pagar um monte de assinaturas separadas.
+              </p>
+            </div>
+            <a
+              href={SUPPORT_WHATSAPP_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-6 inline-flex h-12 items-center gap-2 rounded-xl border border-emerald-300/30 bg-emerald-400/10 px-5 text-sm font-black text-emerald-200 transition hover:bg-emerald-400/20"
+            >
+              <MessageCircle className="size-4" /> Dúvida antes de assinar? WhatsApp{" "}
+              {SUPPORT_WHATSAPP_DISPLAY}
+            </a>
           </div>
         </section>
 
@@ -777,11 +812,11 @@ export function FinanceLanding({
           <div data-reveal className="mx-auto max-w-[1120px]">
             <Heading
               centered
-              eyebrow="08 · Planos simples"
-              title="Escolha o quanto quer automatizar."
-              description="Comece com o essencial ou leve a MárcIA também para o WhatsApp."
+              eyebrow="08 · Preço único"
+              title="Um plano só. Tudo incluído."
+              description="Sem Basic, sem Pro, sem letra miúda: R$ 19,90/mês (total de R$ 20,89/mês no checkout com a taxa), garantia de 7 dias e cancele quando quiser."
             />
-            <div data-stagger className="mx-auto mt-8 grid max-w-4xl gap-4 sm:grid-cols-2">
+            <div data-stagger className="mx-auto mt-8 grid max-w-xl gap-4">
               {displayPlans.map((plan) => (
                 <article
                   key={plan.slug}
@@ -789,7 +824,7 @@ export function FinanceLanding({
                 >
                   {plan.featured && (
                     <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-violet-600 px-4 py-1.5 text-[10px] font-black uppercase tracking-[.12em] text-white">
-                      Mais escolhido
+                      Plano único
                     </span>
                   )}
                   <div
@@ -817,7 +852,7 @@ export function FinanceLanding({
                     <div
                       className={`mt-4 rounded-xl px-3 py-2 text-xs font-black ${plan.featured ? "bg-emerald-400/13 text-emerald-300" : "bg-emerald-50 text-emerald-700"}`}
                     >
-                      {plan.trialDays} dias para testar · condições no checkout
+                      Garantia de 7 dias · Pix ou cartão
                     </div>
                   )}
                   <div className="my-6 h-px bg-current opacity-10" />
@@ -829,10 +864,10 @@ export function FinanceLanding({
                     ))}
                   </div>
                   <a
-                    href={`${signupHref}${signupHref.includes("?") ? "&" : "?"}plano=${encodeURIComponent(plan.slug)}`}
+href={MARCIA_CHECKOUT_URL}
                     className={`mt-7 inline-flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-black ${plan.featured ? "bg-white text-violet-800" : "bg-violet-700 text-white"}`}
                   >
-                    Começar com {plan.name} <ArrowRight className="size-4" />
+                    Assinar a {plan.name} <ArrowRight className="size-4" />
                   </a>
                 </article>
               ))}
@@ -842,7 +877,7 @@ export function FinanceLanding({
                 <ShieldCheck className="size-4 text-violet-600" /> Conta protegida
               </span>
               <span className="inline-flex items-center gap-2">
-                <Check className="size-4 text-emerald-600" /> Cancele conforme o plano
+                <Check className="size-4 text-emerald-600" /> Cancele quando quiser · garantia de 7 dias
               </span>
               <span className="inline-flex items-center gap-2">
                 <Smartphone className="size-4 text-violet-600" /> Use como aplicativo
@@ -882,17 +917,18 @@ export function FinanceLanding({
                   <Clock className="size-4.5" />
                 </div>
                 <div>
-                  <div className="text-sm font-black">Teste antes de decidir.</div>
+                  <div className="text-sm font-black">Garantia de 7 dias.</div>
                   <div className="mt-1 text-xs font-medium text-[#75667e]">
-                    Os dias e as condições aparecem no plano antes da confirmação.
+                    Se não gostar nos primeiros 7 dias, pede o reembolso pelo suporte no WhatsApp
+                    21 99694-6520.
                   </div>
                 </div>
               </div>
               <a
-                href={plansHref}
+                href={MARCIA_CHECKOUT_URL}
                 className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-violet-700 px-5 text-sm font-black text-white"
               >
-                Criar minha conta <ArrowRight className="size-4" />
+                Assinar por R$ 19,90/mês <ArrowRight className="size-4" />
               </a>
             </div>
           </div>
@@ -949,10 +985,10 @@ export function FinanceLanding({
             </p>
             <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
               <a
-                href={plansHref}
+                href={MARCIA_CHECKOUT_URL}
                 className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-6 text-[14px] font-black text-violet-800"
               >
-                Testar grátis <ArrowRight className="size-4" />
+                Assinar por R$ 19,90/mês <ArrowRight className="size-4" />
               </a>
               <a
                 href={`${demoHref}/dashboard`}
@@ -988,7 +1024,7 @@ export function FinanceLanding({
               <a href="#como-funciona">Como funciona</a>
               <a href="#por-dentro">Por dentro</a>
               <a href="#recursos">Recursos</a>
-              <a href="#planos">Planos</a>
+              <a href="#planos">Preço</a>
               <a href={`${demoHref}/dashboard`}>Demonstração</a>
             </FooterColumn>
 
@@ -1013,18 +1049,15 @@ export function FinanceLanding({
                     {contactEmail}
                   </a>
                 )}
-                {supportConfigured ? (
-                  <a
-                    href={supportWhatsappUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 font-black text-emerald-300 hover:text-emerald-200"
-                  >
-                    <MessageCircle className="size-4" /> WhatsApp {supportWhatsappDisplay}
-                  </a>
-                ) : (
-                  <div>Atendimento disponível pela área logada.</div>
-                )}
+                <a
+                  href={supportConfigured ? supportWhatsappUrl : SUPPORT_WHATSAPP_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 font-black text-emerald-300 hover:text-emerald-200"
+                >
+                  <MessageCircle className="size-4" /> Suporte no WhatsApp{" "}
+                  {supportConfigured ? supportWhatsappDisplay : SUPPORT_WHATSAPP_DISPLAY}
+                </a>
               </div>
             </div>
           </div>
@@ -1295,7 +1328,7 @@ function DashboardPreview({
                 Visão do mês
               </div>
               <h3 className="mt-1 text-lg font-black tracking-[-.04em] sm:text-2xl">
-                Outubro sob controle.
+                Seu mês sob controle.
               </h3>
             </div>
             <div className="hidden rounded-xl bg-violet-100 px-3 py-2 text-[8px] font-black text-violet-700 sm:block">
@@ -1305,7 +1338,7 @@ function DashboardPreview({
 
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
             {[
-              ["Saldo", "R$ 4.821", "text-violet-700"],
+              ["Saldo", updated ? "R$ 3.831" : "R$ 4.020", "text-violet-700"],
               ["Entrou", "R$ 6.200", "text-emerald-700"],
               ["Saiu", updated ? "R$ 2.369" : "R$ 2.180", "text-rose-600"],
             ].map(([label, value, color], index) => (
