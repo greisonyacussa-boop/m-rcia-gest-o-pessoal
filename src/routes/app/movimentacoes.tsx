@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { CreditCard, Mic, Plus, Tags } from "lucide-react";
 import { toast } from "sonner";
@@ -38,7 +38,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { FinanceEmpty, FinanceError, FinanceLoading } from "@/components/finance/finance-states";
-import { StatementImportDialog } from "@/components/finance/statement-import-dialog";
+// Carregado sob demanda: a cadeia da importação de extrato (parser +
+// server functions) não pode derrubar o painel inteiro se um chunk
+// falhar ao carregar; ela só entra quando a tela de Movimentações abre.
+const StatementImportDialog = lazy(() =>
+  import("@/components/finance/statement-import-dialog").then((m) => ({
+    default: m.StatementImportDialog,
+  })),
+);
 import { EditTransactionDialog } from "@/components/finance/edit-transaction-dialog";
 import {
   FinanceCategoryDialog,
@@ -188,12 +195,14 @@ function TransactionsPage() {
               </Link>
             </Button>
             {companyId && (
+              <Suspense fallback={null}>
               <StatementImportDialog
                 companyId={companyId}
                 canManageCategories={canManageCategories}
                 onCreateCategory={saveCategory}
                 onImported={() => window.dispatchEvent(new CustomEvent("marcia:finance-updated"))}
               />
+              </Suspense>
             )}
             {companyId && data && (
               <NewTransactionDialog
