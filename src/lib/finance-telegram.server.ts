@@ -1,18 +1,22 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Bot de Telegram da MárcIA (v1 determinística, sem IA).
+ * Bot de Telegram da MárcIA.
  *
- * A pessoa registra pelo Telegram ("20 escola", "250 salário dia 16",
- * "conta de luz 180 dia 25") usando o MESMO caminho rápido do painel
- * (finance-local-parse): categoria pergunta quando incerta, forma de
- * pagamento pergunta quando falta e nada é salvo sem CONFIRMAR.
- * Caso complexo não chama IA nesta v1: o bot pede para abrir o painel.
+ * Texto ("20 escola", "250 salário dia 16", "conta de luz 180 dia 25")
+ * usa o MESMO caminho rápido determinístico do painel
+ * (finance-local-parse), sem IA. Foto de comprovante usa o mesmo caminho
+ * de imagem do painel/WhatsApp (marciaAiChat, IA gratuita, sem fallback
+ * pago) só para ler valor/descrição/data. Nos dois casos: categoria
+ * pergunta quando incerta, forma de pagamento pergunta quando falta e
+ * nada é salvo sem CONFIRMAR. Caso complexo de texto não chama IA: o
+ * bot pede para abrir o painel.
  *
  * Vínculo: código de uso único gerado no painel logado, enviado ao bot
  * como "/start CODIGO". Sem vínculo, o bot só explica como vincular.
  * Nunca aceita e-mail/senha pelo Telegram.
  */
 import { createHash } from "node:crypto";
+import { DEFAULT_AI_MODEL } from "./ai-model-config";
 import { financeCardTransactionMetadata } from "./finance-balance";
 import {
   financeCategoryQuestion,
@@ -80,7 +84,7 @@ const LINK_HELP =
   MARCIA_PANEL_URL;
 
 const HELP =
-  "Pode mandar do seu jeito, por exemplo:\n• 20 escola\n• 250 salário dia 16\n• conta de luz 180 dia 25\n\nEu confirmo com você antes de salvar. Para o resto, abra o painel: " +
+  "Pode mandar do seu jeito, por exemplo:\n• 20 escola\n• 250 salário dia 16\n• conta de luz 180 dia 25\n• foto de um comprovante\n\nEu confirmo com você antes de salvar. Para o resto, abra o painel: " +
   MARCIA_PANEL_URL;
 
 async function telegramEnabled(_db: any, _companyId: string) {
@@ -94,6 +98,173 @@ export function telegramStageError(stage: string, error: any): Error {
   const tagged = new Error(`[telegram:${stage}] ${detail}`) as Error & { stage?: string };
   tagged.stage = stage;
   return tagged;
+}
+
+/** Foto/documento-imagem vindo do Telegram (só metadados; download é depois do vínculo). */
+export type TelegramImageInput = {
+  fileId: string;
+  mimeType?: string | null;
+  fileSize?: number | null;
+};
+
+export const TELEGRAM_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const TELEGRAM_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+/** Escolhe a maior foto dentro do limite (photo[] vem em tamanhos crescentes). */
+export function pickTelegramPhoto(
+  photos: Array<{ file_id?: unknown; file_size?: unknown }> | null | undefined,
+): TelegramImageInput | null {
+  const usable = (Array.isArray(photos) ? photos : [])
+    .filter((photo) => typeof photo?.file_id === "string" && photo.file_id)
+    .map((photo) => ({
+      fileId: String(photo.file_id),
+      mimeType: "image/jpeg",
+      fileSize: Number(photo.file_size) > 0 ? Number(photo.file_size) : null,
+    }))
+    .filter((photo) => !photo.fileSize || photo.fileSize <= TELEGRAM_IMAGE_MAX_BYTES);
+  return usable.length ? usable[usable.length - 1] : null;
+}
+
+/** Documento só entra se for imagem PNG/JPG/WebP dentro do limite. */
+export function telegramDocumentImage(
+  document: { file_id?: unknown; mime_type?: unknown; file_size?: unknown } | null | undefined,
+): TelegramImageInput | null {
+  if (!document || typeof document.file_id !== "string" || !document.file_id) return null;
+  const mimeType = String(document.mime_type || "").toLowerCase();
+  if (!TELEGRAM_IMAGE_MIMES.has(mimeType)) return null;
+  const fileSize = Number(document.file_size) > 0 ? Number(document.file_size) : null;
+  if (fileSize && fileSize > TELEGRAM_IMAGE_MAX_BYTES) return null;
+  return { fileId: document.file_id, mimeType, fileSize };
+}
+
+/**
+ * Baixa a foto pela API do Telegram com o token da variável do servidor.
+ * Limite de tamanho e tipo conferidos de novo aqui (metadado pode faltar).
+ */
+export async function downloadTelegramImage(image: TelegramImageInput): Promise<string> {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw telegramStageError("baixar-foto", new Error("TELEGRAM_BOT_TOKEN não configurado."));
+  if (image.fileSize && image.fileSize > TELEGRAM_IMAGE_MAX_BYTES) {
+    throw telegramStageError("foto-grande", new Error("imagem acima de 5 MB"));
+  }
+  const metaResponse = await fetch(
+    `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(image.fileId)}`,
+  );
+  const meta: any = await metaResponse.json().catch(() => null);
+  const filePath = meta?.result?.file_path;
+  if (!metaResponse.ok || !meta?.ok || typeof filePath !== "string" || !filePath) {
+    throw telegramStageError("baixar-foto", new Error(`getFile falhou (${metaResponse.status})`));
+  }
+  const declaredSize = Number(meta?.result?.file_size) || 0;
+  if (declaredSize > TELEGRAM_IMAGE_MAX_BYTES) {
+    throw telegramStageError("foto-grande", new Error("imagem acima de 5 MB"));
+  }
+  const fileResponse = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`);
+  if (!fileResponse.ok) {
+    throw telegramStageError("baixar-foto", new Error(`download falhou (${fileResponse.status})`));
+  }
+  const bytes = Buffer.from(await fileResponse.arrayBuffer());
+  if (!bytes.length || bytes.length > TELEGRAM_IMAGE_MAX_BYTES) {
+    throw telegramStageError("foto-grande", new Error("imagem vazia ou acima de 5 MB"));
+  }
+  const mime = TELEGRAM_IMAGE_MIMES.has(String(image.mimeType || "").toLowerCase())
+    ? String(image.mimeType).toLowerCase()
+    : "image/jpeg";
+  return `data:${mime};base64,${bytes.toString("base64")}`;
+}
+
+function receiptText(value: unknown, max = 240): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+/**
+ * Normaliza a leitura da IA do comprovante para o rascunho do Telegram.
+ * Só despesa/receita/conta a pagar; categoria só vale se existir no
+ * cadastro (id ou nome exato do tipo certo), senão fica nula e o fluxo
+ * pergunta. Pagamento NUNCA vem inferido da foto: só da legenda explícita.
+ */
+export function normalizeTelegramReceiptDraft(
+  raw: unknown,
+  categories: FinanceCategoryOption[],
+  caption: string,
+): TelegramDraft | null {
+  const value = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const intent = receiptText(value.intent, 30);
+  if (!["record_expense", "record_income", "create_bill"].includes(intent)) return null;
+  const type = intent === "record_income" ? "receita" : "despesa";
+  const amount = Number(value.amountCents);
+  const amountCents =
+    Number.isFinite(amount) && amount > 0 && amount <= 100_000_000 ? Math.round(amount) : null;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(value.date || "")) ? String(value.date) : null;
+  const byId = categories.find(
+    (category) => category.id === value.categoryId && category.type === type,
+  );
+  const byName = byId
+    ? null
+    : findFinanceCategoryByName(categories, receiptText(value.categoryName, 120), type);
+  const category = byId || byName || null;
+  return {
+    intent: intent as TelegramDraft["intent"],
+    type,
+    summary: receiptText(value.summary),
+    amountCents,
+    categoryId: category?.id || null,
+    categoryName: category?.name || null,
+    paymentStatus: intent === "create_bill" ? "pending" : "paid",
+    date,
+    paymentMethod: resolveExplicitFinancePaymentMethod(caption, null),
+    channel: "telegram",
+  };
+}
+
+/** Lê o comprovante com a mesma IA gratuita do painel (sem fallback pago). */
+async function interpretTelegramReceipt(input: {
+  imageDataUrl: string;
+  caption: string;
+  categories: FinanceCategoryOption[];
+}): Promise<TelegramDraft | null> {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const system = `Você é o cérebro financeiro da MárcIA. Leia o comprovante da imagem e transforme em UMA ação financeira estruturada.
+
+REGRAS INEGOCIÁVEIS:
+- Use somente dados legíveis na imagem ou na legenda. Nunca invente valor, data, pagamento ou categoria. Se não estiver seguro, deixe null.
+- Valores são inteiros em centavos: R$ 35,90 = 3590. Hoje é ${today}, fuso America/Sao_Paulo.
+- Comprovante de pagamento/compra = record_expense. Comprovante de recebimento = record_income. Boleto/conta ainda não paga = create_bill.
+- summary é o estabelecimento ou descrição curta legível, ou null.
+- categoryId só pode vir do CONTEXTO REAL; se nenhuma corresponder com segurança, deixe categoryId e categoryName nulos.
+- paymentMethod sempre null: o sistema pergunta. Responda SOMENTE JSON válido.
+FORMATO: {"intent":"record_expense|record_income|create_bill|unknown","summary":null,"amountCents":null,"categoryId":null,"categoryName":null,"date":null}`;
+  const prompt = `CONTEXTO REAL:\n${JSON.stringify({ categories: input.categories.map(({ id, name, type }) => ({ id, name, type })) })}\n\nLEGENDA DA FOTO:\n${input.caption || "(sem legenda)"}`;
+  const { marciaAiChat } = await import("./marcia-ai.server");
+  const raw = await marciaAiChat(
+    [
+      { role: "system", content: system },
+      {
+        role: "user",
+        content: [
+          { type: "text" as const, text: prompt },
+          {
+            type: "image_url" as const,
+            image_url: { url: input.imageDataUrl, detail: "high" as const },
+          },
+        ],
+      },
+    ],
+    { model: DEFAULT_AI_MODEL, json: true },
+  );
+  const text = String(raw || "");
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    return normalizeTelegramReceiptDraft(
+      JSON.parse(text.slice(start, end + 1)),
+      input.categories,
+      input.caption,
+    );
+  } catch {
+    return null;
+  }
 }
 
 async function loadCategories(db: any, companyId: string) {
@@ -145,12 +316,21 @@ export async function handleFinanceTelegram(input: {
   username?: string | null;
   displayName?: string | null;
   message: string;
+  image?: TelegramImageInput | null;
+  /** Injetável nos testes; padrão baixa pela API do Telegram. */
+  downloadImage?: (image: TelegramImageInput) => Promise<string>;
+  /** Injetável nos testes; padrão lê com a IA gratuita do painel. */
+  interpretReceipt?: (input: {
+    imageDataUrl: string;
+    caption: string;
+    categories: FinanceCategoryOption[];
+  }) => Promise<TelegramDraft | null>;
 }): Promise<{ reply: string }> {
   const db = input.db;
   const message = String(input.message || "").trim();
 
-  // 1) Vínculo por código de uso único.
-  const code = parseTelegramLinkCode(message);
+  // 1) Vínculo por código de uso único (foto nunca é código).
+  const code = input.image ? null : parseTelegramLinkCode(message);
   if (code) {
     const pairing = await db
       .from("fin_telegram_pairing")
@@ -215,7 +395,7 @@ export async function handleFinanceTelegram(input: {
     .update({ last_used_at: new Date().toISOString() })
     .eq("id", identity.data.id);
 
-  if (isTelegramStartCommand(message) || /^(ajuda|help|menu)$/.test(fold(message))) {
+  if (!input.image && (isTelegramStartCommand(message) || /^(ajuda|help|menu)$/.test(fold(message)))) {
     return { reply: HELP };
   }
 
@@ -238,7 +418,7 @@ export async function handleFinanceTelegram(input: {
   };
   const lower = fold(message);
 
-  if (active.data && /^(cancelar|cancela|nao)$/.test(lower)) {
+  if (!input.image && active.data && /^(cancelar|cancela|nao)$/.test(lower)) {
     await db
       .from("marcia_ai_command")
       .update({ status: "cancelled" })
@@ -246,7 +426,7 @@ export async function handleFinanceTelegram(input: {
       .eq("id", active.data.id);
     return { reply: "Tudo bem. Cancelei esse lançamento." };
   }
-  if (active.data?.status === "ready" && /^(sim|confirmar|confirma|pode salvar|salvar)$/.test(lower)) {
+  if (!input.image && active.data?.status === "ready" && /^(sim|confirmar|confirma|pode salvar|salvar)$/.test(lower)) {
     return { reply: await executeTelegramDraft(db, companyId, userId, active.data) };
   }
 
@@ -257,7 +437,14 @@ export async function handleFinanceTelegram(input: {
     const commandId = active.data?.id || crypto.randomUUID();
     const messages = [
       ...(Array.isArray(active.data?.messages) ? active.data.messages : []),
-      { role: "user", content: message, at: new Date().toISOString(), source: "telegram" },
+      {
+        role: "user",
+        content: input.image
+          ? `${message || "Foto de comprovante"} [comprovante anexado]`
+          : message,
+        at: new Date().toISOString(),
+        source: input.image ? "receipt" : "telegram",
+      },
       { role: "assistant", content: reply, at: new Date().toISOString() },
     ];
     const saved = await db.from("marcia_ai_command").upsert({
@@ -277,6 +464,9 @@ export async function handleFinanceTelegram(input: {
 
   async function confirmOrAsk(draft: TelegramDraft, prefix: string) {
     const settled = { ...draft, awaitingCategoryName: false };
+    if (!settled.summary) {
+      return saveTurn(settled, "question", `${prefix} Qual é a descrição desse lançamento?`);
+    }
     if (!settled.amountCents) {
       return saveTurn(settled, "question", `${prefix} Qual é o valor?`);
     }
@@ -310,8 +500,12 @@ export async function handleFinanceTelegram(input: {
   }
 
   // 4) Respostas curtas ao rascunho pendente, sem IA.
-  if (previous && active.data?.status === "question") {
+  if (!input.image && previous && active.data?.status === "question") {
     const type = previous.intent === "record_income" ? "receita" : "despesa";
+    if (!previous.summary) {
+      const summary = message.trim().slice(0, 240);
+      if (summary) return confirmOrAsk({ ...previous, summary }, "Certo.");
+    }
     if (!previous.amountCents) {
       const amount = parseFinancePendingAmountReply(message);
       if (amount) {
@@ -379,7 +573,46 @@ export async function handleFinanceTelegram(input: {
     };
   }
 
-  // 5) Lançamento novo pelo caminho determinístico do painel.
+  // 5) Foto de comprovante: baixa só com chat vinculado (acima), lê com
+  // a IA gratuita do painel e segue o mesmo fluxo de perguntas/confirmação.
+  if (input.image) {
+    const creditRef = `telegram-finance:${crypto.randomUUID()}`;
+    const consumed = await db.rpc("consume_ai_credit", {
+      _company_id: companyId,
+      _ref: creditRef,
+    });
+    if (consumed.error) throw telegramStageError("credito-ia", consumed.error);
+    if (!consumed.data) {
+      return {
+        reply:
+          "Seus créditos de IA terminaram, então não consegui ler a foto. Escreva o lançamento (ex.: 20 escola) ou ative/renove seu plano no painel: " +
+          MARCIA_PANEL_URL,
+      };
+    }
+    let draft: TelegramDraft | null = null;
+    try {
+      const imageDataUrl = await (input.downloadImage || downloadTelegramImage)(input.image);
+      draft = await (input.interpretReceipt || interpretTelegramReceipt)({
+        imageDataUrl,
+        caption: message,
+        categories,
+      });
+    } catch (error: any) {
+      await db.rpc("refund_ai_credit", { _company_id: companyId, _ref: creditRef });
+      if (error?.stage) throw error;
+      throw telegramStageError("ler-comprovante", error);
+    }
+    if (!draft) {
+      await db.rpc("refund_ai_credit", { _company_id: companyId, _ref: creditRef });
+      return {
+        reply:
+          "Não consegui ler esse comprovante com segurança e nada foi salvo. Tenta outra foto com boa luz, ou escreve o lançamento (ex.: 20 escola).",
+      };
+    }
+    return confirmOrAsk(draft, "Li o comprovante. Confira antes de eu registrar:");
+  }
+
+  // 6) Lançamento novo pelo caminho determinístico do painel.
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const local =
     parseSimpleFinanceCommand(message, categories, today) ||
