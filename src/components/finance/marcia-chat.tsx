@@ -83,6 +83,12 @@ export function MarciaChat({
   const cameraRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
   const spokenRef = useRef("");
+  const baseTextRef = useRef("");
+  const cancelledRef = useRef(false);
+  const erroredRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const busy = phase === "understanding" || phase === "executing";
   const listening = phase === "listening";
@@ -113,6 +119,16 @@ export function MarciaChat({
     }
   }
 
+  function stopTimer() {
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
+  }
+
+  function cancelMic() {
+    cancelledRef.current = true;
+    recognitionRef.current?.abort?.();
+  }
+
   function toggleMic() {
     if (listening) {
       recognitionRef.current?.stop?.();
@@ -133,34 +149,65 @@ export function MarciaChat({
     }
     const recognition = new Recognition();
     recognition.lang = "pt-BR";
-    recognition.continuous = false;
+    // Contínuo: uma pausa no meio da frase não corta o ditado.
+    recognition.continuous = true;
     recognition.interimResults = true;
     spokenRef.current = "";
-    recognition.onstart = () => controller.setListening(true);
+    baseTextRef.current = input.trim();
+    cancelledRef.current = false;
+    erroredRef.current = false;
+    setRecordingSeconds(0);
+    recognition.onstart = () => {
+      controller.setListening(true);
+      stopTimer();
+      timerRef.current = setInterval(() => {
+        setRecordingSeconds((seconds) => {
+          if (seconds + 1 >= 60) recognitionRef.current?.stop?.();
+          return Math.min(seconds + 1, 60);
+        });
+      }, 1000);
+    };
     recognition.onresult = (event: any) => {
-      let transcript = "";
+      // Rebuild from every result, not only resultIndex, so earlier
+      // segments are never dropped from the transcription.
       let finalText = "";
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      let interimText = "";
+      for (let i = 0; i < event.results.length; i += 1) {
         const piece = String(event.results[i][0]?.transcript || "");
-        transcript += piece;
         if (event.results[i].isFinal) finalText += piece;
+        else interimText += piece;
       }
-      if (transcript.trim()) setInput(transcript.trim());
-      if (finalText.trim()) spokenRef.current = finalText.trim();
+      spokenRef.current = finalText.trim();
+      const preview = [baseTextRef.current, finalText.trim(), interimText.trim()]
+        .filter(Boolean)
+        .join(" ");
+      if (preview) setInput(preview);
     };
     recognition.onerror = (event: any) => {
-      controller.setListening(false);
-      if (event?.error !== "aborted")
-        toast.error("Não consegui ouvir. Toque no microfone e tente novamente.");
+      if (event?.error === "aborted" || cancelledRef.current) return;
+      erroredRef.current = true;
+      toast.error("Não consegui transcrever o áudio. Tente de novo ou digite a mensagem.");
     };
     recognition.onend = () => {
+      stopTimer();
       controller.setListening(false);
       recognitionRef.current = null;
-      const spoken = spokenRef.current.trim();
-      if (spoken) {
-        setInput("");
-        void controller.send(composeText ? composeText(spoken) : spoken, null);
+      setRecordingSeconds(0);
+      if (cancelledRef.current) {
+        setInput(baseTextRef.current);
+        return;
       }
+      const spoken = spokenRef.current.trim();
+      if (!spoken) {
+        setInput(baseTextRef.current);
+        if (!erroredRef.current)
+          toast.error("Não ouvi nada. Toque no microfone e tente novamente, ou digite.");
+        return;
+      }
+      // Nunca enviar direto: o texto transcrito fica editável na caixa
+      // para conferir/corrigir antes de tocar em enviar.
+      setInput([baseTextRef.current, spoken].filter(Boolean).join(" "));
+      textareaRef.current?.focus();
     };
     recognitionRef.current = recognition;
     recognition.start();
@@ -275,6 +322,37 @@ export function MarciaChat({
             </button>
           </div>
         )}
+        {listening && (
+          <div
+            className="mb-2 flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-2 dark:border-rose-900 dark:bg-rose-950/30"
+            role="status"
+          >
+            <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-rose-600" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold text-rose-900 dark:text-rose-100">
+                Gravando… {Math.floor(recordingSeconds / 60)}:
+                {String(recordingSeconds % 60).padStart(2, "0")}
+              </div>
+              <div className="text-[10px] text-rose-700 dark:text-rose-200">
+                Ao parar, o texto aparece na caixa para você conferir antes de enviar.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={cancelMic}
+              className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 dark:text-rose-200 dark:hover:bg-rose-900/40"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={toggleMic}
+              className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white transition hover:brightness-95"
+            >
+              Parar
+            </button>
+          </div>
+        )}
         <div className="flex items-end gap-1.5 rounded-2xl border border-border bg-background p-1.5 focus-within:border-[color:var(--brand-soft-strong)] focus-within:ring-2 focus-within:ring-[color:var(--brand-soft)]">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -320,6 +398,7 @@ export function MarciaChat({
             }}
           />
           <textarea
+            ref={textareaRef}
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => {
