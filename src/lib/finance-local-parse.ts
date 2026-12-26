@@ -29,6 +29,8 @@ export type LocalFinanceDraft = {
   categoryName: string | null;
   paymentStatus: "paid" | "pending";
   date: string | null;
+  /** Forma de pagamento aprendida do histórico (padrão repetido). */
+  paymentMethod?: string | null;
 };
 
 function fold(value: string) {
@@ -47,23 +49,159 @@ const EXPENSE_VERB =
 const INCOME_VERB =
   /\b(recebi|ganhei|entrou|caiu|vendi|faturei|recebendo)\b/;
 
-// Palavra da frase -> nome provável da categoria. Só casa se a categoria
-// existir de verdade na empresa; senão o cartão pergunta (categoryUncertain).
-const CATEGORY_HINTS: Array<[RegExp, string]> = [
-  [/\b(mercado|supermercado|feira|acougue|padaria)\b/, "mercado"],
-  [/\b(restaurante|lanche|ifood|pizza|hamburguer|comida|almoco|janta|cafe)\b/, "alimentacao"],
-  [/\b(uber|99|onibus|metro|gasolina|combustivel|estacionamento|pedagio)\b/, "transporte"],
-  [/\b(aluguel|condominio|energia|luz|agua|internet|telefone|celular)\b/, "moradia"],
-  [/\b(farmacia|remedio|medico|dentista|exame|plano de saude)\b/, "saude"],
-  [/\b(cinema|show|jogo|streaming|netflix|spotify)\b/, "lazer"],
-  [/\b(roupa|calcado|tenis|camisa|vestido)\b/, "vestuario"],
-  [/\b(escola|curso|faculdade|livro|material escolar)\b/, "educacao"],
-  [/\b(salario|pagamento do trabalho)\b/, "salario"],
-  [/\bvenda\b/, "venda"],
-  [/\bfreela\b/, "freela"],
-  [/\bcomissao\b/, "comissao"],
-  [/\breembolso\b/, "reembolso"],
+// Palavra da frase -> nomes prováveis da categoria, em ordem de
+// preferência. Só casa se alguma alternativa existir de verdade no
+// cadastro (ex.: "supermercado" cai em Mercado se existir, senão em
+// Alimentação); sem nenhuma, o chamador pergunta (categoryUncertain).
+// Relato do dono em 26/12/2026: iFood, drogaria e supermercado são
+// óbvios e não podem virar pergunta.
+const CATEGORY_HINTS: Array<[RegExp, string[]]> = [
+  [
+    /\b(supermercado|mercado|atacadao|atacadista|hortifruti|feira|acougue|padaria|mercearia|quitanda|sacolao)\b/,
+    ["mercado", "alimentacao"],
+  ],
+  [
+    /\b(ifood|rappi|uber eats|restaurante|lanchonete|lanche|pizza|hamburguer|comida|almoco|janta|jantar|cafe|cafeteria|marmita|pastel|esfiha|sushi|churrascaria|delivery|sorveteria|pizzaria)\b/,
+    ["alimentacao", "restaurante"],
+  ],
+  [
+    /\b(drogaria|farmacia|remedio|medicamento|medico|dentista|exame|hospital|clinica|plano de saude|vacina|consulta)\b/,
+    ["saude"],
+  ],
+  [
+    /\b(academia|crossfit|pilates|musculacao)\b/,
+    ["saude", "esporte", "fitness", "lazer"],
+  ],
+  [
+    /\b(uber|99pop|99 app|app 99|99 taxi|onibus|metro|trem|vlt|gasolina|etanol|diesel|combustivel|posto|estacionamento|pedagio|passagem|taxi|corrida)\b/,
+    ["transporte", "combustivel", "veiculo"],
+  ],
+  [
+    /\b(aluguel|condominio|energia|conta de luz|luz|conta de agua|agua|internet|telefone|celular|conta de gas|iptu)\b/,
+    ["moradia", "casa"],
+  ],
+  [
+    /\b(netflix|spotify|streaming|prime video|amazon prime|disney|globoplay|youtube premium|hbo|cinema|show|jogo|jogos|game)\b/,
+    ["assinatura", "lazer"],
+  ],
+  [/\b(roupa|calcado|tenis|camisa|vestido)\b/, ["vestuario", "roupa"]],
+  [
+    /\b(escola|curso|faculdade|livro|material escolar|creche|mensalidade escolar)\b/,
+    ["educacao"],
+  ],
+  [/\b(petshop|veterinario|racao)\b/, ["pet", "animais"]],
+  [/\b(salario|pagamento do trabalho)\b/, ["salario"]],
+  [/\bvenda\b/, ["venda"]],
+  [/\bfreela\b/, ["freela"]],
+  [/\bcomissao\b/, ["comissao"]],
+  [/\breembolso\b/, ["reembolso"]],
 ];
+
+export type LearnedFinanceCategory = {
+  description: string;
+  categoryId: string;
+  type: "receita" | "despesa";
+  /** Quantas vezes esse padrão apareceu no histórico confirmado. */
+  count?: number;
+  /** Forma de pagamento mais usada nesse estabelecimento/descrição. */
+  paymentMethod?: string | null;
+};
+
+/**
+ * Chave de aprendizado: descrição normalizada sem valor, verbo, forma de
+ * pagamento nem data. "20 Educado pix" e o lançamento salvo "Educado"
+ * geram a mesma chave.
+ */
+export function financeCategoryLearningKey(description: string): string {
+  return fold(String(description || ""))
+    .replace(/(?:r\$\s*)?\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?/g, " ")
+    .replace(
+      /\b(gastei|paguei|comprei|recebi|ganhei|entrou|caiu|vendi|faturei|desembolsei|torrei)\b/g,
+      " ",
+    )
+    .replace(/\b(dia\s+\d{1,2}|hoje|ontem|anteontem)\b/g, " ")
+    .replace(
+      /\b(pix|cartao|dinheiro|boleto|transferencia|credito|debito|reais|conto|contos)\b/g,
+      " ",
+    )
+    .replace(/\b(no|na|pelo|pela|via|com|de|do|da|em|um|uma)\b/g, " ")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Aprendizado a partir do histórico já salvo (fin_lancamento): descrição
+ * repetida com a mesma categoria vira memória, sem tabela nova. Quando o
+ * usuário responde a categoria uma vez e o lançamento é salvo, a próxima
+ * descrição igual não pergunta de novo. Linhas mais recentes primeiro;
+ * em empate de frequência, vale a mais recente.
+ */
+export function buildLearnedFinanceCategories(
+  rows: Array<{
+    description?: string | null;
+    categoryId?: string | null;
+    type?: string | null;
+    paymentMethod?: string | null;
+  }>,
+): LearnedFinanceCategory[] {
+  const byKey = new Map<
+    string,
+    {
+      description: string;
+      categoryId: string;
+      type: "receita" | "despesa";
+      count: number;
+      first: number;
+      payments: Map<string, number>;
+    }
+  >();
+  rows.forEach((row, index) => {
+    const type = row?.type === "receita" ? "receita" : row?.type === "despesa" ? "despesa" : null;
+    const categoryId = String(row?.categoryId || "").trim();
+    const description = String(row?.description || "").trim();
+    if (!type || !categoryId || description.length < 3) return;
+    const key = `${type}:${financeCategoryLearningKey(description)}`;
+    if (key.length <= type.length + 2) return;
+    const payment = String(row?.paymentMethod || "").trim().toLowerCase() || null;
+    const current = byKey.get(key);
+    if (current && current.categoryId === categoryId) {
+      current.count += 1;
+      if (payment) current.payments.set(payment, (current.payments.get(payment) || 0) + 1);
+    } else if (!current) {
+      byKey.set(key, {
+        description,
+        categoryId,
+        type,
+        count: 1,
+        first: index,
+        payments: new Map(payment ? [[payment, 1]] : []),
+      });
+    } else if (current.count === 1) {
+      // Descrição usada com categorias diferentes: ambígua, não aprende.
+      byKey.set(key, { ...current, categoryId: "", count: 0, payments: new Map() });
+    }
+  });
+  return [...byKey.values()]
+    .filter((row) => row.categoryId)
+    .sort((a, b) => b.count - a.count || a.first - b.first)
+    .map((row) => {
+      // Pagamento só vira sugestão com padrão repetido (2+ vezes e
+      // maioria clara); uma vez só ainda pergunta.
+      const payments = [...row.payments.entries()].sort((a, b) => b[1] - a[1]);
+      const paymentMethod =
+        payments.length > 0 && payments[0][1] >= 2 && payments[0][1] * 2 > row.count
+          ? payments[0][0]
+          : null;
+      return {
+        description: row.description,
+        categoryId: row.categoryId,
+        type: row.type,
+        count: row.count,
+        paymentMethod,
+      };
+    });
+}
 
 function parseAmountCents(text: string, allowSmall = false): number | null {
   // Remove expressões de data para o dia não virar valor.
@@ -212,17 +350,38 @@ function resolveLocalCategory(
   text: string,
   categories: LocalFinanceCategory[],
   type: "receita" | "despesa",
+  learned: LearnedFinanceCategory[] = [],
 ): LocalFinanceCategory | null {
+  // 1) Aprendizado do histórico: descrição igual à já categorizada pelo
+  // usuário vence qualquer palpite do mapa.
+  const key = financeCategoryLearningKey(text);
+  if (key) {
+    for (const row of learned) {
+      if (row.type !== type) continue;
+      if (financeCategoryLearningKey(row.description) !== key) continue;
+      const category = categories.find(
+        (item) => item.id === row.categoryId && item.type === type,
+      );
+      if (category) return category;
+    }
+  }
+  // 2) Mapa determinístico de estabelecimentos/palavras comuns.
   const candidates = new Map<string, LocalFinanceCategory>();
   let unresolvedHint = false;
   const hintWord = (name: string, hint: string) => fold(name).includes(hint);
-  for (const [pattern, hint] of CATEGORY_HINTS) {
+  for (const [pattern, alternatives] of CATEGORY_HINTS) {
     if (!pattern.test(text)) continue;
-    const matches = categories.filter(
-      (row) => row.type === type && hintWord(row.name, hint),
-    );
-    if (matches.length === 0) unresolvedHint = true;
-    for (const match of matches) candidates.set(match.id, match);
+    let resolved = false;
+    for (const hint of alternatives) {
+      const matches = categories.filter(
+        (row) => row.type === type && hintWord(row.name, hint),
+      );
+      if (matches.length === 0) continue;
+      for (const match of matches) candidates.set(match.id, match);
+      resolved = true;
+      break;
+    }
+    if (!resolved) unresolvedHint = true;
   }
   for (const row of categories) {
     if (row.type !== type) continue;
@@ -234,6 +393,37 @@ function resolveLocalCategory(
   return !unresolvedHint && candidates.size === 1
     ? [...candidates.values()][0]
     : null;
+}
+
+/**
+ * Inferência para rascunhos que não passaram pelo parse local (foto de
+ * comprovante, resposta da IA sem categoria): aplica aprendizado e mapa
+ * sobre descrição + texto. Retorna null quando continua incerto — o
+ * chamador pergunta, como hoje. A categoria entra no resumo de
+ * confirmação, então o usuário corrige antes de salvar se errar.
+ */
+/** Padrão aprendido que casa com o texto, se houver. */
+export function learnedFinancePattern(
+  text: string,
+  type: "receita" | "despesa",
+  learned: LearnedFinanceCategory[] = [],
+): LearnedFinanceCategory | null {
+  const key = financeCategoryLearningKey(fold(String(text || "")));
+  if (!key) return null;
+  return (
+    learned.find(
+      (row) => row.type === type && financeCategoryLearningKey(row.description) === key,
+    ) || null
+  );
+}
+
+export function inferFinanceCategory(
+  text: string,
+  categories: LocalFinanceCategory[],
+  type: "receita" | "despesa",
+  learned: LearnedFinanceCategory[] = [],
+): LocalFinanceCategory | null {
+  return resolveLocalCategory(fold(String(text || "")), categories, type, learned);
 }
 
 // Conta a pagar com vencimento ("conta de luz 180 dia 25", "conta teste
@@ -381,6 +571,7 @@ function parseBillCommand(
   text: string,
   categories: LocalFinanceCategory[],
   todayIso: string,
+  learned: LearnedFinanceCategory[] = [],
 ): LocalFinanceDraft | null {
   if (!BILL_SIGNAL.test(text) || BILL_REJECT.test(text)) return null;
   if (EXPENSE_VERB.test(text) || INCOME_VERB.test(text)) return null;
@@ -388,7 +579,7 @@ function parseBillCommand(
   if (!amountCents) return null;
   const date = parseBillDate(text, todayIso);
   if (!date) return null;
-  const category = resolveLocalCategory(text, categories, "despesa");
+  const category = resolveLocalCategory(text, categories, "despesa", learned);
   return {
     intent: "create_bill",
     type: "despesa",
@@ -405,10 +596,11 @@ export function parseSimpleFinanceCommand(
   message: string,
   categories: LocalFinanceCategory[],
   todayIso: string,
+  learned: LearnedFinanceCategory[] = [],
 ): LocalFinanceDraft | null {
   const text = fold(String(message || "").trim());
   if (text.length < 5 || text.length > 200) return null;
-  const bill = parseBillCommand(message, text, categories, todayIso);
+  const bill = parseBillCommand(message, text, categories, todayIso, learned);
   if (bill) return bill;
   if (AI_ONLY.test(text)) return null;
   const hasExpenseVerb = EXPENSE_VERB.test(text);
@@ -425,7 +617,7 @@ export function parseSimpleFinanceCommand(
   if (!amountCents) return null;
 
   const type = isIncome ? "receita" : "despesa";
-  const category = resolveLocalCategory(text, categories, type);
+  const category = resolveLocalCategory(text, categories, type, learned);
 
   return {
     intent: isIncome ? "record_income" : "record_expense",
@@ -436,18 +628,19 @@ export function parseSimpleFinanceCommand(
     categoryName: category?.name ?? null,
     paymentStatus: "paid",
     date: parseDate(text, todayIso),
+    paymentMethod: learnedFinancePattern(text, type, learned)?.paymentMethod || null,
   };
 }
 
 /** Descrição sem valor ("Ifood lanche", "gastei um pouco no ifood", "conta de luz"): pergunta valor local. */
-export function parseDescriptionOnlyFinanceCommand(message: string, categories: LocalFinanceCategory[], todayIso: string): LocalFinanceDraft | null {
+export function parseDescriptionOnlyFinanceCommand(message: string, categories: LocalFinanceCategory[], todayIso: string, learned: LearnedFinanceCategory[] = []): LocalFinanceDraft | null {
   const text = fold(String(message || "").trim()).replace(/[.!?]+$/g, "").trim();
   if (text.length < 3 || text.length > 80 || /\d/.test(text) || SHORTHAND_REJECT.test(text)) return null;
   if (/\b(quanto|saldo|resumo|extrato|orcamento|meta)\b/.test(text)) return null;
   const isBill = /\b(conta|boleto|fatura)\b/.test(text);
   const isIncome = INCOME_VERB.test(text) || INCOME_SHORTHAND_HINT.test(text);
   const type = isIncome && !isBill ? "receita" : "despesa";
-  const category = resolveLocalCategory(text, categories, type);
+  const category = resolveLocalCategory(text, categories, type, learned);
   const hasHint = CATEGORY_HINTS.some(([re]) => re.test(text));
   if (!category && !hasHint && !EXPENSE_VERB.test(text) && !isIncome && !isBill) return null;
   const summary = summaryFrom(message, category?.name || (isBill ? "Conta a pagar" : type === "receita" ? "Receita" : "Gasto"))

@@ -26,9 +26,12 @@ import {
 } from "./finance-category-confirmation";
 import { validateFinanceCategoryDraft } from "./finance-category-rules";
 import {
+  buildLearnedFinanceCategories,
+  inferFinanceCategory,
   parseDescriptionOnlyFinanceCommand,
   parsePureFinanceIntent,
   parseSimpleFinanceCommand,
+  type LearnedFinanceCategory,
 } from "./finance-local-parse";
 import {
   FINANCE_RECURRENCE_QUICK_REPLIES,
@@ -94,6 +97,8 @@ export type FinanceCommandTurn = {
 type FinanceContext = {
   categories: Array<{ id: string; name: string; type: FinanceType; color?: string | null }>;
   accounts: Array<{ id: string; name: string; institution: string | null }>;
+  /** Descrição -> categoria já usada pelo usuário (histórico salvo). */
+  learned: LearnedFinanceCategory[];
 };
 
 const INTENTS = new Set<FinanceCommandIntent>([
@@ -397,7 +402,7 @@ async function loadContext(context: any, companyId: string): Promise<FinanceCont
   );
   if (seedError) throw new Error(seedError.message);
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const [categories, accounts] = await Promise.all([
+  const [categories, accounts, learnedRows] = await Promise.all([
     supabaseAdmin
       .from("fin_categoria")
       .select("id,nome,tipo,cor")
@@ -408,6 +413,15 @@ async function loadContext(context: any, companyId: string): Promise<FinanceCont
       .select("id,nome,instituicao")
       .eq("company_id", companyId)
       .eq("ativo", true),
+    // Aprendizado de categoria pelo histórico: best-effort, sem tabela nova.
+    (supabaseAdmin as any)
+      .from("fin_lancamento")
+      .select("descricao,categoria_id,tipo,forma_pagamento")
+      .eq("company_id", companyId)
+      .not("categoria_id", "is", null)
+      .neq("status", "cancelado")
+      .order("created_at", { ascending: false })
+      .limit(300),
   ]);
   if (categories.error) throw new Error(categories.error.message);
   if (accounts.error) throw new Error(accounts.error.message);
@@ -423,6 +437,16 @@ async function loadContext(context: any, companyId: string): Promise<FinanceCont
       name: row.nome,
       institution: row.instituicao,
     })),
+    learned: learnedRows.error
+      ? []
+      : buildLearnedFinanceCategories(
+          (learnedRows.data || []).map((row: any) => ({
+            description: row.descricao,
+            categoryId: row.categoria_id,
+            type: row.tipo,
+            paymentMethod: row.forma_pagamento,
+          })),
+        ),
   };
 }
 
@@ -767,7 +791,7 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
         if (amt) return await confirmOrAsk({ ...trustedPrevious, amountCents: amt.amountCents, paymentMethod: amt.paymentMethod || trustedPrevious.paymentMethod }, `Certo, valor: ${money(amt.amountCents)}.`);
       }
       if (!isCancelOrConfirm && trustedPrevious.amountCents && !trustedPrevious.summary && data.message.trim().length >= 3 && !/\d/.test(data.message)) {
-        const desc = parseDescriptionOnlyFinanceCommand(data.message, financeContext.categories, new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }));
+        const desc = parseDescriptionOnlyFinanceCommand(data.message, financeContext.categories, new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }), financeContext.learned);
         return await confirmOrAsk({ ...trustedPrevious, summary: desc?.summary || data.message.trim(), categoryId: desc?.categoryId || trustedPrevious.categoryId, categoryName: desc?.categoryName || trustedPrevious.categoryName }, "Certo.");
       }
       if (!isCancelOrConfirm && trustedPrevious.amountCents && trustedPrevious.summary && !trustedPrevious.recurrenceKind) {
@@ -893,6 +917,7 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
             data.message,
             financeContext.categories,
             new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }),
+            financeContext.learned,
           )
         : null;
     const localDraft =
@@ -900,7 +925,10 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
         ? parsedLocalDraft
         : null;
     if (localDraft) {
-      const explicitPayment = resolveExplicitFinancePaymentMethod(data.message, command?.messages);
+      const explicitPayment =
+        resolveExplicitFinancePaymentMethod(data.message, command?.messages) ||
+        (localDraft.paymentMethod as PaymentMethod | null) ||
+        null;
       const draft = resolveEntities(
         { ...normalizeDraft(localDraft), paymentMethod: explicitPayment },
         financeContext,
@@ -934,7 +962,7 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
       );
     }
 
-    const descriptionOnly = !command && !data.imageDataUrl && !data.pdf ? parseDescriptionOnlyFinanceCommand(data.message, financeContext.categories, new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })) : null;
+    const descriptionOnly = !command && !data.imageDataUrl && !data.pdf ? parseDescriptionOnlyFinanceCommand(data.message, financeContext.categories, new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }), financeContext.learned) : null;
     if (descriptionOnly) {
       const draft = resolveEntities(normalizeDraft(descriptionOnly), financeContext);
       draft.missing = requiredFields(draft);
@@ -1004,6 +1032,20 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
     if (!draft.type && draft.intent === "record_expense") draft.type = "despesa";
     if (!draft.type && draft.intent === "record_income") draft.type = "receita";
     if (!draft.paymentStatus && draft.intent === "create_bill") draft.paymentStatus = "pending";
+    // Foto/IA sem categoria: mapa determinístico + aprendizado sobre a
+    // descrição lida antes de perguntar (iFood, drogaria, supermercado).
+    if (!draft.categoryId && ["record_expense", "record_income", "create_bill"].includes(draft.intent)) {
+      const inferred = inferFinanceCategory(
+        `${draft.summary || ""} ${data.message}`,
+        financeContext.categories,
+        draft.intent === "record_income" ? "receita" : "despesa",
+        financeContext.learned,
+      );
+      if (inferred) {
+        draft.categoryId = inferred.id;
+        draft.categoryName = inferred.name;
+      }
+    }
     draft.missing = requiredFields(draft);
     draft.awaitingCategoryName = false;
     draft.categoryUncertain = isFinanceCategoryUncertain(draft, financeContext.categories);

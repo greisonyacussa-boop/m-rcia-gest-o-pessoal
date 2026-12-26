@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buildLearnedFinanceCategories,
+  inferFinanceCategory,
   parsePureFinanceIntent,
   parseSimpleFinanceCommand,
 } from "../src/lib/finance-local-parse";
@@ -291,5 +293,69 @@ describe("conta a pagar sem IA (relato 2026-12-21)", () => {
       parseSimpleFinanceCommand("paguei a conta de luz 180 dia 20", billCategories, billToday)
         ?.intent,
     ).toBe("record_expense");
+  });
+});
+
+describe("categoria óbvia e aprendizado (relato 2026-12-26)", () => {
+  const padrao = [
+    { id: "a1", name: "Moradia", type: "despesa" as const },
+    { id: "a2", name: "Alimentação", type: "despesa" as const },
+    { id: "a3", name: "Transporte", type: "despesa" as const },
+    { id: "a4", name: "Saúde", type: "despesa" as const },
+    { id: "a5", name: "Educação", type: "despesa" as const },
+    { id: "a6", name: "Lazer", type: "despesa" as const },
+  ];
+
+  test("iFood, drogaria e supermercado não perguntam", () => {
+    expect(parseSimpleFinanceCommand("50 iFood", padrao, today)?.categoryName).toBe("Alimentação");
+    expect(parseSimpleFinanceCommand("gastei 35 na DROGARIA", padrao, today)?.categoryName).toBe("Saúde");
+    expect(parseSimpleFinanceCommand("200 supermercado pix", padrao, today)?.categoryName).toBe("Alimentação");
+    expect(parseSimpleFinanceCommand("80 atacadão", padrao, today)?.categoryName).toBe("Alimentação");
+    expect(parseSimpleFinanceCommand("45 farmácia", padrao, today)?.categoryName).toBe("Saúde");
+    expect(parseSimpleFinanceCommand("30 Rappi", padrao, today)?.categoryName).toBe("Alimentação");
+  });
+
+  test("mercado prefere categoria Mercado quando existe", () => {
+    const comMercado = [...padrao, { id: "a7", name: "Mercado", type: "despesa" as const }];
+    expect(parseSimpleFinanceCommand("200 supermercado", comMercado, today)?.categoryName).toBe("Mercado");
+  });
+
+  test("transporte, moradia, educação e streaming", () => {
+    expect(parseSimpleFinanceCommand("25 uber", padrao, today)?.categoryName).toBe("Transporte");
+    expect(parseSimpleFinanceCommand("150 gasolina posto", padrao, today)?.categoryName).toBe("Transporte");
+    expect(parseSimpleFinanceCommand("conta de luz 180 dia 25", padrao, today)?.categoryName).toBe("Moradia");
+    expect(parseSimpleFinanceCommand("90 internet", padrao, today)?.categoryName).toBe("Moradia");
+    expect(parseSimpleFinanceCommand("120 curso", padrao, today)?.categoryName).toBe("Educação");
+    expect(parseSimpleFinanceCommand("39 netflix", padrao, today)?.categoryName).toBe("Lazer");
+    const comAssinaturas = [...padrao, { id: "a8", name: "Assinaturas", type: "despesa" as const }];
+    expect(parseSimpleFinanceCommand("39 netflix", comAssinaturas, today)?.categoryName).toBe("Assinaturas");
+    expect(parseSimpleFinanceCommand("99 academia", padrao, today)?.categoryName).toBe("Saúde");
+  });
+
+  test("sem categoria correspondente continua perguntando", () => {
+    const semSaude = padrao.filter((c) => c.name !== "Saúde" && c.name !== "Lazer");
+    expect(parseSimpleFinanceCommand("45 drogaria", semSaude, today)?.categoryId).toBeNull();
+    expect(parseSimpleFinanceCommand("50 xyzabc", padrao, today)?.categoryId).toBeNull();
+  });
+
+  test("aprendizado: descrição já categorizada não pergunta de novo", () => {
+    const learned = buildLearnedFinanceCategories([
+      { description: "Educado", categoryId: "a5", type: "despesa", paymentMethod: "pix" },
+      { description: "Educado", categoryId: "a5", type: "despesa", paymentMethod: "pix" },
+      { description: "Padaria do Zé", categoryId: "a2", type: "despesa", paymentMethod: "cartao" },
+    ]);
+    const draft = parseSimpleFinanceCommand("20 educado", padrao, today, learned);
+    expect(draft?.categoryName).toBe("Educação");
+    // Pagamento repetido vira sugestão; uma vez só, não.
+    expect(draft?.paymentMethod).toBe("pix");
+    const umaVez = parseSimpleFinanceCommand("15 padaria do zé", padrao, today, learned);
+    expect(umaVez?.categoryName).toBe("Alimentação");
+    expect(umaVez?.paymentMethod).toBeNull();
+  });
+
+  test("inferência para foto/IA usa mapa e aprendizado", () => {
+    expect(inferFinanceCategory("Drogaria São Paulo", padrao, "despesa")?.name).toBe("Saúde");
+    expect(inferFinanceCategory("Supermercado Bom Preço", padrao, "despesa")?.name).toBe("Alimentação");
+    expect(inferFinanceCategory("Loja desconhecida", padrao, "despesa")).toBeNull();
   });
 });
