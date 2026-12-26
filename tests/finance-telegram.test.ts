@@ -98,3 +98,35 @@ describe("erro de lançamento do Telegram (26/12/2026)", () => {
     expect(result.reply).toContain("Como essa movimentação foi paga?");
   });
 });
+
+describe("insert do lançamento do Telegram (26/12/2026)", () => {
+  test("espelha o painel: fonte 'ia', canal no metadata, sem contato_numero", async () => {
+    const { buildTelegramLancamentoInsert } = await import("../src/lib/finance-telegram.server");
+    const row: any = buildTelegramLancamentoInsert({
+      companyId: "comp1",
+      userId: "user1",
+      commandId: "cmd1",
+      draft: {
+        intent: "record_expense",
+        summary: "Escola",
+        amountCents: 2000,
+        categoryId: categories[0].id,
+        categoryName: "Educação",
+        paymentMethod: "pix",
+        paymentStatus: "paid",
+        date: "2026-12-26",
+        channel: "telegram",
+      } as any,
+      type: "despesa",
+      status: "pago",
+      date: "2026-12-26",
+      originalInput: "Gastei 20 escola",
+    });
+    expect(row.fonte).toBe("ia");
+    expect(row.metadata.channel).toBe("telegram");
+    expect("contato_numero" in row).toBe(false);
+    expect(row.forma_pagamento).toBe("pix");
+    expect(row.pago_em).toBe("2026-12-26");
+    expect(row.ai_command_id).toBe("cmd1");
+  });
+});
