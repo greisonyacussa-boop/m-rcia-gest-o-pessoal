@@ -40,9 +40,27 @@ async function handleTelegramWebhook(request: Request) {
   const update: any = await request.json().catch(() => ({}));
   const message = update?.message;
   const chatId = Number(message?.chat?.id);
-  const text = String(message?.text || "").trim();
-  // Só conversa privada com texto nesta v1; grupo/foto/áudio são ignorados.
-  if (!Number.isSafeInteger(chatId) || message?.chat?.type !== "private" || !text) {
+  const text = String(message?.text || message?.caption || "").trim();
+  // Só conversa privada; grupo é ignorado. Foto e documento-imagem
+  // (PNG/JPG/WebP até 5 MB) entram como comprovante; o download só
+  // acontece dentro do handler, depois de confirmar o vínculo do chat.
+  if (!Number.isSafeInteger(chatId) || message?.chat?.type !== "private") {
+    return Response.json({ ok: true, ignored: true });
+  }
+  const { pickTelegramPhoto, telegramDocumentImage } =
+    await import("@/lib/finance-telegram.server");
+  const image = pickTelegramPhoto(message?.photo) || telegramDocumentImage(message?.document);
+  if (!text && !image) {
+    if (message?.document || message?.photo) {
+      try {
+        await sendTelegramMessage(
+          chatId,
+          "Essa foto não deu para usar. Manda como foto ou imagem JPG, PNG ou WebP de até 5 MB, ou escreve o lançamento (ex.: 20 escola).",
+        );
+      } catch {
+        // Aviso é best-effort; update sem texto/foto válida é ignorado.
+      }
+    }
     return Response.json({ ok: true, ignored: true });
   }
 
@@ -57,6 +75,7 @@ async function handleTelegramWebhook(request: Request) {
       displayName:
         [from.first_name, from.last_name].filter(Boolean).join(" ").trim() || null,
       message: text,
+      image,
     });
     await sendTelegramMessage(chatId, result.reply);
   } catch (error: any) {

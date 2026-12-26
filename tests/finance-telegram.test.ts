@@ -130,3 +130,136 @@ describe("insert do lançamento do Telegram (26/12/2026)", () => {
     expect(row.ai_command_id).toBe("cmd1");
   });
 });
+
+describe("foto de comprovante no Telegram", () => {
+  test("escolhe a maior foto dentro de 5 MB e documento só se for imagem", async () => {
+    const { pickTelegramPhoto, telegramDocumentImage } = await import(
+      "../src/lib/finance-telegram.server"
+    );
+    expect(
+      pickTelegramPhoto([
+        { file_id: "pequena", file_size: 1000 },
+        { file_id: "grande", file_size: 900_000 },
+        { file_id: "enorme", file_size: 9_000_000 },
+      ])?.fileId,
+    ).toBe("grande");
+    expect(pickTelegramPhoto([{ file_id: "enorme", file_size: 9_000_000 }])).toBeNull();
+    expect(
+      telegramDocumentImage({ file_id: "doc1", mime_type: "image/png", file_size: 10 })?.fileId,
+    ).toBe("doc1");
+    expect(
+      telegramDocumentImage({ file_id: "doc2", mime_type: "application/pdf", file_size: 10 }),
+    ).toBeNull();
+  });
+
+  test("leitura normaliza sem chutar categoria nem pagamento", async () => {
+    const { normalizeTelegramReceiptDraft } = await import(
+      "../src/lib/finance-telegram.server"
+    );
+    const draft = normalizeTelegramReceiptDraft(
+      {
+        intent: "record_expense",
+        summary: "Mercado Central",
+        amountCents: 4590,
+        categoryId: "categoria-inventada",
+        categoryName: "Inexistente",
+        date: "2026-12-26",
+        paymentMethod: "pix",
+      },
+      categories as any,
+      "",
+    );
+    expect(draft?.amountCents).toBe(4590);
+    expect(draft?.categoryId).toBeNull();
+    expect(draft?.paymentMethod).toBeNull();
+    expect(
+      normalizeTelegramReceiptDraft({ intent: "unknown" }, categories as any, ""),
+    ).toBeNull();
+    const comLegenda = normalizeTelegramReceiptDraft(
+      { intent: "record_expense", summary: "Escola", amountCents: 2000, categoryName: "Educação" },
+      categories as any,
+      "paguei no pix",
+    );
+    expect(comLegenda?.categoryName).toBe("Educação");
+    expect(comLegenda?.paymentMethod).toBe("pix");
+  });
+
+  test("foto de chat vinculado vira pergunta de pagamento, sem salvar", async () => {
+    const { handleFinanceTelegram } = await import("../src/lib/finance-telegram.server");
+    let downloaded = false;
+    const chain = (table: string): any => {
+      const c: any = {};
+      for (const m of ["select", "eq", "neq", "in", "gte", "order", "limit", "update", "upsert", "insert"])
+        c[m] = () => c;
+      c.maybeSingle = async () =>
+        table === "fin_telegram_identity"
+          ? { data: { id: "i1", company_id: "comp1", user_id: "user1", active: true }, error: null }
+          : { data: null, error: null };
+      c.then = (resolve: any) =>
+        resolve(
+          table === "fin_categoria"
+            ? { data: [{ id: categories[0].id, nome: "Educação", tipo: "despesa", cor: null }], error: null }
+            : { data: [], error: null },
+        );
+      return c;
+    };
+    const db: any = {
+      from: (table: string) => chain(table),
+      rpc: async (name: string) =>
+        name === "consume_ai_credit"
+          ? { data: true, error: null }
+          : { data: null, error: null },
+    };
+    const result = await handleFinanceTelegram({
+      db,
+      chatId: 123,
+      message: "",
+      image: { fileId: "foto1", mimeType: "image/jpeg", fileSize: 1000 },
+      downloadImage: async () => {
+        downloaded = true;
+        return "data:image/jpeg;base64,AAAA";
+      },
+      interpretReceipt: async ({ categories: cats }: any) => ({
+        intent: "record_expense",
+        type: "despesa",
+        summary: "Escola",
+        amountCents: 2000,
+        categoryId: cats[0].id,
+        categoryName: "Educação",
+        paymentStatus: "paid",
+        date: "2026-12-26",
+        paymentMethod: null,
+        channel: "telegram",
+      }),
+    });
+    expect(downloaded).toBe(true);
+    expect(result.reply).toContain("Li o comprovante");
+    expect(result.reply).toContain("Como essa movimentação foi paga?");
+  });
+
+  test("foto de chat sem vínculo não baixa nada", async () => {
+    const { handleFinanceTelegram } = await import("../src/lib/finance-telegram.server");
+    let downloaded = false;
+    const chain = (): any => {
+      const c: any = {};
+      for (const m of ["select", "eq", "neq", "in", "gte", "order", "limit", "update", "upsert", "insert"])
+        c[m] = () => c;
+      c.maybeSingle = async () => ({ data: null, error: null });
+      c.then = (resolve: any) => resolve({ data: [], error: null });
+      return c;
+    };
+    const db: any = { from: () => chain(), rpc: async () => ({ data: null, error: null }) };
+    const result = await handleFinanceTelegram({
+      db,
+      chatId: 999,
+      message: "",
+      image: { fileId: "foto1", mimeType: "image/jpeg", fileSize: 1000 },
+      downloadImage: async () => {
+        downloaded = true;
+        return "data:image/jpeg;base64,AAAA";
+      },
+    });
+    expect(downloaded).toBe(false);
+    expect(result.reply).toContain("vincule sua conta");
+  });
+});
