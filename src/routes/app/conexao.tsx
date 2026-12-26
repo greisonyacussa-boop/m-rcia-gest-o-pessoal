@@ -134,7 +134,7 @@ function ConexaoPage() {
   if (!plan.loading && !plan.features.automacoes) {
     return (
       <div className="mx-auto max-w-3xl space-y-6 pb-10">
-        <Card className="overflow-hidden rounded-[30px] border-violet-200 shadow-[var(--shadow-card)]">
+        <Card className="overflow-hidden rounded-[30px] border-violet-200 shadow-[var(--shadow-card)] dark:border-violet-500/30">
           <div className="bg-gradient-to-br from-[#170c25] via-[#2b1045] to-violet-700 p-7 text-white sm:p-10">
             <div className="text-[10px] font-black uppercase tracking-[.18em] text-violet-200">
               Recurso do plano Pro
@@ -167,10 +167,10 @@ function ConexaoPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-10">
-      <header className="rounded-[28px] border border-violet-200 bg-gradient-to-br from-white via-violet-50 to-fuchsia-50 p-6 shadow-[var(--shadow-card)] sm:p-8">
+      <header className="rounded-[28px] border border-violet-200 bg-gradient-to-br from-white via-violet-50 to-fuchsia-50 p-6 text-foreground shadow-[var(--shadow-card)] dark:border-violet-500/30 dark:from-[#251b36] dark:via-[#1c1529] dark:to-[#2b1045] sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="text-[10px] font-black uppercase tracking-[.18em] text-violet-700">
+            <div className="text-[10px] font-black uppercase tracking-[.18em] text-violet-700 dark:text-violet-300">
               WhatsApp financeiro
             </div>
             <h1 className="mt-2 font-display text-3xl font-black tracking-[-.04em] sm:text-4xl">
@@ -193,11 +193,11 @@ function ConexaoPage() {
         </div>
       </header>
 
-      <Card className="overflow-hidden rounded-[28px] border-violet-200 shadow-[var(--shadow-card)]">
-        <div className="border-b border-violet-100 p-6 sm:p-7">
+      <Card className="overflow-hidden rounded-[28px] border-violet-200 shadow-[var(--shadow-card)] dark:border-violet-500/30">
+        <div className="border-b border-violet-100 p-6 dark:border-violet-500/20 sm:p-7">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-4">
-              <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-violet-100 text-violet-700">
+              <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
                 <MessageCircle className="size-6" />
               </div>
               <div>
@@ -214,11 +214,11 @@ function ConexaoPage() {
                 <Loader2 className="animate-spin" /> Conferindo
               </Badge>
             ) : channel.connected ? (
-              <Badge className="bg-emerald-600">
+              <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
                 <CheckCircle2 /> Online
               </Badge>
             ) : (
-              <Badge variant="secondary" className="bg-amber-100 text-amber-800">
+              <Badge variant="secondary" className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
                 Em preparação
               </Badge>
             )}
@@ -227,24 +227,24 @@ function ConexaoPage() {
 
         <div className="p-6 sm:p-7">
           {!channel.connected ? (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950">
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
               <b>O WhatsApp ainda está sendo preparado pela plataforma.</b>
               <p className="mt-1">
                 Você não precisa configurar servidor, Evolution ou Meta. Enquanto isso, continue
                 usando voz, texto e foto dentro do aplicativo.
               </p>
-              <Button asChild variant="outline" className="mt-4 rounded-xl border-amber-300">
+              <Button asChild variant="outline" className="mt-4 rounded-xl border-amber-300 bg-white/70 text-amber-950 hover:bg-amber-100 hover:text-amber-950 dark:border-amber-400/40 dark:bg-transparent dark:text-amber-100 dark:hover:bg-amber-500/15 dark:hover:text-amber-50">
                 <Link to="/app/marcia">Usar no aplicativo</Link>
               </Button>
             </div>
           ) : identityPhone ? (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 dark:border-emerald-500/30 dark:bg-emerald-500/10">
               <div className="flex items-start gap-3">
-                <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-emerald-700" />
+                <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-emerald-700 dark:text-emerald-300" />
                 <div>
-                  <h3 className="font-bold text-emerald-950">Seu celular está autorizado</h3>
-                  <p className="mt-1 text-sm text-emerald-800">{identityPhone}</p>
-                  <p className="mt-2 text-xs leading-5 text-emerald-800">
+                  <h3 className="font-bold text-emerald-950 dark:text-emerald-100">Seu celular está autorizado</h3>
+                  <p className="mt-1 text-sm text-emerald-800 dark:text-emerald-200">{identityPhone}</p>
+                  <p className="mt-2 text-xs leading-5 text-emerald-800 dark:text-emerald-200">
                     Envie gastos, receitas, fotos e perguntas para o número oficial da assistente.
                     As respostas e os registros ficam somente na sua conta.
                   </p>
@@ -252,7 +252,7 @@ function ConexaoPage() {
               </div>
               <div className="mt-5 flex flex-wrap gap-3">
                 {centralPhone ? (
-                  <Button asChild className="rounded-xl bg-emerald-600 hover:bg-emerald-700">
+                  <Button asChild className="rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">
                     <a href={`https://wa.me/${centralPhone}`} target="_blank" rel="noreferrer">
                       Abrir WhatsApp <ExternalLink />
                     </a>
@@ -270,24 +270,24 @@ function ConexaoPage() {
             </div>
           ) : pairing ? (
             <div className="space-y-5">
-              <div className="rounded-2xl border border-violet-200 bg-violet-50 p-5">
-                <div className="text-xs font-black uppercase tracking-[.14em] text-violet-700">
+              <div className="rounded-2xl border border-violet-200 bg-violet-50 p-5 dark:border-violet-500/30 dark:bg-violet-500/10">
+                <div className="text-xs font-black uppercase tracking-[.14em] text-violet-700 dark:text-violet-300">
                   Envie esta mensagem pelo seu celular
                 </div>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm">
-                  <code className="text-lg font-black text-violet-950">{pairing.command}</code>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm dark:bg-[#120d1e]">
+                  <code className="text-lg font-black text-violet-950 dark:text-violet-100">{pairing.command}</code>
                   <Button variant="outline" size="sm" className="rounded-lg" onClick={copyCommand}>
                     <Copy /> Copiar
                   </Button>
                 </div>
-                <p className="mt-3 text-xs leading-5 text-violet-800">
+                <p className="mt-3 text-xs leading-5 text-violet-800 dark:text-violet-200">
                   O código expira em 15 minutos. Depois do envio, a {branding.assistantName}{" "}
                   confirma a vinculação na própria conversa.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3">
                 {whatsappLink ? (
-                  <Button asChild className="rounded-xl bg-emerald-600 hover:bg-emerald-700">
+                  <Button asChild className="rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">
                     <a href={whatsappLink} target="_blank" rel="noreferrer">
                       Abrir WhatsApp <ExternalLink />
                     </a>
@@ -326,8 +326,8 @@ function ConexaoPage() {
           ["2", "Envie a mensagem", "Mande pelo celular que você quer autorizar."],
           ["3", "Use normalmente", "Fale, fotografe ou escreva para a assistente."],
         ].map(([number, title, description]) => (
-          <Card key={number} className="rounded-[22px] border-violet-100 p-5 shadow-sm">
-            <div className="grid size-8 place-items-center rounded-full bg-violet-100 text-xs font-black text-violet-700">
+          <Card key={number} className="rounded-[22px] border-violet-100 p-5 shadow-sm dark:border-violet-500/25">
+            <div className="grid size-8 place-items-center rounded-full bg-violet-100 text-xs font-black text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
               {number}
             </div>
             <h3 className="mt-4 font-bold">{title}</h3>
@@ -336,8 +336,8 @@ function ConexaoPage() {
         ))}
       </div>
 
-      <div className="flex items-start gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 text-xs leading-5 text-emerald-950">
-        <ShieldCheck className="mt-0.5 size-5 shrink-0 text-emerald-700" />
+      <div className="flex items-start gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 text-xs leading-5 text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-100">
+        <ShieldCheck className="mt-0.5 size-5 shrink-0 text-emerald-700 dark:text-emerald-300" />
         <span>
           <b>Dados separados por conta.</b> Seu número identifica sua assinatura antes de qualquer
           consulta ou lançamento. Nunca envie senha bancária, código de cartão ou credencial de API.
