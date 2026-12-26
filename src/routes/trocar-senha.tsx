@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/password-input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
@@ -50,8 +50,8 @@ function Page() {
         <p className="text-sm text-muted-foreground mb-4">Defina uma nova senha para continuar.</p>
         <form onSubmit={submit} className="space-y-3">
           <div className="space-y-1.5">
-            <Label>Nova senha</Label>
-            <Input type="password" value={pwd} onChange={(e) => setPwd(e.target.value)} required />
+            <Label htmlFor="new-pwd">Nova senha</Label>
+            <PasswordInput id="new-pwd" autoComplete="new-password" value={pwd} onChange={(e) => setPwd(e.target.value)} required className="h-11" />
           </div>
           <Button type="submit" disabled={loading} className="w-full">
             {loading ? "Salvando…" : "Atualizar senha"}

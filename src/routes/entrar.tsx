@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/password-input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import {
@@ -478,15 +479,14 @@ function EntrarPage() {
                           {needsPassword && (
                             <Link
                               to="/esqueci-senha"
-                              className="text-xs font-medium text-muted-foreground transition-colors hover:text-[color:var(--brand-text)]"
+                              className="-my-2 py-2 text-sm font-semibold text-[color:var(--brand-text)] underline decoration-[color:var(--brand)]/40 underline-offset-4 transition-colors hover:decoration-[color:var(--brand)]"
                             >
                               Esqueci minha senha
                             </Link>
                           )}
                         </div>
-                        <Input
+                        <PasswordInput
                           id="pwd"
-                          type="password"
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           minLength={needsPassword ? 8 : 10}
