@@ -19,6 +19,7 @@ export function parseStatementPdfText(text: string, kind: StatementKind) {
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const csv = ["Data;Descrição;Valor"];
   const warnings: string[] = [];
+  const skippedLines: string[] = [];
   let skipped = 0;
   let opening: number | null = null;
   let closing: number | null = null;
@@ -42,13 +43,13 @@ export function parseStatementPdfText(text: string, kind: StatementKind) {
     const date = parseStatementDate(completeDate);
     const rest = line.slice(dateMatch[0].length);
     const values = [...rest.matchAll(MONEY)];
-    if (!date || values.length !== 1) { skipped++; continue; }
+    if (!date || values.length !== 1) { skipped++; skippedLines.push(line); continue; }
     const match = values[0];
     const desc = rest.slice(0, match.index).trim();
     const trailing = rest.slice((match.index || 0) + match[0].length).trim();
-    if (!desc || trailing) { skipped++; continue; }
+    if (!desc || trailing) { skipped++; skippedLines.push(line); continue; }
     const parsed = parseStatementAmountCents(match[1].replace(/\s+/g, ""));
-    if (parsed === null) { skipped++; continue; }
+    if (parsed === null) { skipped++; skippedLines.push(line); continue; }
     const explicit = /[-+()]/.test(match[1]) || Boolean(match[2]);
     const credit = /\b(pix recebido|transferencia recebida|deposito|credito recebido|rendimento|resgate|estorno|reembolso)\b/.test(fold(desc));
     const debit = /\b(pix enviado|transferencia enviada|pagamento|pgto|compra|saque|tarifa|aplicacao|debito)\b/.test(fold(desc));
@@ -57,10 +58,10 @@ export function parseStatementPdfText(text: string, kind: StatementKind) {
     else if (kind === "cartao") signed = credit || parsed < 0 ? Math.abs(parsed) : -Math.abs(parsed);
     else if (explicit) signed = parsed;
     else if (credit !== debit) signed = credit ? Math.abs(parsed) : -Math.abs(parsed);
-    else { skipped++; continue; }
+    else { skipped++; skippedLines.push(line); continue; }
     csv.push(date + ';"' + desc.replace(/"/g, '""') + '";' + (signed / 100).toFixed(2));
   }
   if (skipped) warnings.push(skipped + " linha(s) com data não puderam ser interpretadas com segurança. Compare com o original antes de importar.");
   if (csv.length === 1) warnings.push("Nenhum lançamento reconhecido. PDFs digitalizados ou formatos diferentes podem exigir exportação OFX/CSV.");
-  return { text: csv.join("\n"), warnings, opening, closing, skipped };
+  return { text: csv.join("\n"), warnings, opening, closing, skipped, skippedLines };
 }

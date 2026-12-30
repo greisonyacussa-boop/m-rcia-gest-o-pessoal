@@ -42,6 +42,10 @@ export type StatementRow = {
   categorySource: "aprendizado" | "mapa" | "pix-salario" | "manual" | null;
   duplicate: boolean;
   duplicateReason: string | null;
+  duplicateKind?: "imported" | "file" | "manual" | "possible";
+  matchedEntryId?: string | null;
+  matchedDescription?: string | null;
+  matchedDate?: string | null;
   selected: boolean;
   learningKey: string;
   movementHint?: string;
@@ -54,6 +58,12 @@ export type ExistingFinanceEntry = {
   type: string;
   description: string;
   importKey?: string | null;
+  id?: string;
+  paidDate?: string | null;
+  accountId?: string | null;
+  kind?: StatementKind | null;
+  status?: string | null;
+  originalDescription?: string | null;
 };
 
 function fold(value: string) {
@@ -276,16 +286,77 @@ export function statementImportKey(kind: StatementKind, row: {
   return `extrato:${kind}:${row.date}:${row.type}:${row.amountCents}:${financeCategoryLearningKey(row.description ? cleanStatementDescription(row.description) : row.cleanDescription)}`;
 }
 
-function descriptionSimilar(a: string, b: string): boolean {
-  const keyA = financeCategoryLearningKey(a);
-  const keyB = financeCategoryLearningKey(b);
-  if (!keyA || !keyB) return false;
-  if (keyA === keyB) return true;
-  const tokensA = new Set(keyA.split(" ").filter((token) => token.length >= 3));
-  const tokensB = new Set(keyB.split(" ").filter((token) => token.length >= 3));
-  if (tokensA.size === 0 || tokensB.size === 0) return false;
-  const common = [...tokensA].filter((token) => tokensB.has(token)).length;
-  return common / Math.min(tokensA.size, tokensB.size) >= 0.5;
+/** Normalize statement prefixes for matching, without changing historical import keys. */
+export function statementMerchantKey(value: string): string {
+  return financeCategoryLearningKey(fold(cleanStatementDescription(value))
+    .replace(/^(?:(?:entrada|saida|pix|enviado|recebido|enviada|recebida|para|transferencia|compra|pagamento|cartao|debito|credito)\b[\s:–—-]*)+/,"")
+    .replace(/\b(ltda|eireli|me|epp|s a|sa)\b/g, " "));
+}
+
+type ReconcileRow = Pick<StatementRow, "date" | "amountCents" | "type" | "description" | "cleanDescription" | "bankId"> & { isCardBillPayment?: boolean };
+type Match = Pick<StatementRow, "duplicate" | "duplicateReason" | "duplicateKind" | "matchedEntryId" | "matchedDescription" | "matchedDate">;
+
+/** Bound a PostgREST GET filter by encoded size, including long merchant names. */
+export function statementImportKeyBatches(keys: readonly string[], maxEncodedChars = 2400): string[][] {
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let size = 0;
+  for (const key of new Set(keys)) {
+    const length = encodeURIComponent(key).length + 8;
+    if (batch.length && size + length > maxEncodedChars) {
+      batches.push(batch); batch = []; size = 0;
+    }
+    batch.push(key); size += length;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
+/** Match month-wide against existing entries, consuming each manual record at most once.
+ * Same day + direction + amount with a different description is only a possible match.
+ * Explicitly different account or card scope is never matched. */
+export function reconcileStatementRows(rows: readonly ReconcileRow[], existing: readonly ExistingFinanceEntry[], kind: StatementKind, accountId?: string | null): Match[] {
+  const eligible = existing.filter(entry => entry.status !== "cancelado" &&
+    (!entry.kind || entry.kind === kind) &&
+    (kind !== "conta" || !accountId || !entry.accountId || entry.accountId === accountId));
+  const matches: Match[] = rows.map(() => ({ duplicate: false, duplicateReason: null, duplicateKind: undefined, matchedEntryId: null, matchedDescription: null, matchedDate: null }));
+  const used = new Set<number>();
+  const seen = new Set<string>();
+  const keys = rows.map(row => statementImportKey(kind, row));
+  function mark(index: number, entryIndex: number, duplicateKind: "imported" | "manual" | "possible", reason: string) {
+    const entry = eligible[entryIndex];
+    used.add(entryIndex);
+    matches[index] = {duplicate: true, duplicateReason: reason, duplicateKind, matchedEntryId: entry.id || null, matchedDescription: entry.description, matchedDate: entry.date};
+  }
+  // Stable import keys take precedence, even if a pre-existing record was renamed.
+  rows.forEach((row, i) => {
+    if (row.isCardBillPayment) return;
+    if (seen.has(keys[i])) {
+      matches[i] = { duplicate: true, duplicateReason: "Mesma chave no arquivo — conferir", duplicateKind: "file" };
+      return;
+    }
+    seen.add(keys[i]);
+    const hit = eligible.findIndex(entry => entry.importKey === keys[i]);
+    if (hit >= 0) mark(i, hit, "imported", "Já importado anteriormente");
+  });
+  const sameTransaction = (row: ReconcileRow, entry: ExistingFinanceEntry) =>
+    (entry.date === row.date || (kind === "conta" && entry.paidDate === row.date)) &&
+    entry.amountCents === row.amountCents && entry.type === row.type;
+  // Exact merchant match first, across the entire file, before ambiguous amounts.
+  rows.forEach((row, i) => {
+    if (row.isCardBillPayment || matches[i].duplicate) return;
+    const merchant = statementMerchantKey(row.description);
+    if (!merchant) return;
+    const hit = eligible.findIndex((entry, j) => !used.has(j) && sameTransaction(row, entry) &&
+      [entry.description, entry.originalDescription || ""].some(desc => statementMerchantKey(desc) === merchant));
+    if (hit >= 0) mark(i, hit, "manual", "Já registrado — mesma data, valor e estabelecimento");
+  });
+  rows.forEach((row, i) => {
+    if (row.isCardBillPayment || matches[i].duplicate) return;
+    const hit = eligible.findIndex((entry, j) => !used.has(j) && sameTransaction(row, entry));
+    if (hit >= 0) mark(i, hit, "possible", "Possível registro manual — mesma data e valor; confira os nomes");
+  });
+  return matches;
 }
 
 /**
@@ -299,13 +370,12 @@ export function buildStatementReview(input: {
   categories: LocalFinanceCategory[];
   learned?: LearnedFinanceCategory[];
   existing?: ExistingFinanceEntry[];
+  accountId?: string | null;
 }): StatementRow[] {
   const rawRows = /<OFX|<STMTTRN/i.test(input.text) ? parseOfx(input.text) : parseCsv(input.text);
   const learned = input.learned || [];
   const existing = input.existing || [];
-  const seenImportKeys = new Set<string>();
-
-  return rawRows.map((raw, index) => {
+  const reviewed: StatementRow[] = rawRows.map((raw, index) => {
     const type = raw.signedCents < 0 ? "despesa" : "receita";
     const amountCents = Math.abs(raw.signedCents);
     const cleanDescription = cleanStatementDescription(raw.description);
@@ -314,7 +384,7 @@ export function buildStatementReview(input: {
       CARD_BILL_PAYMENT.test(folded) && (input.kind === "cartao" || type === "despesa");
     const isPixReceived =
       input.kind === "conta" && type === "receita" && /\bpix\b/.test(folded);
-    const learningKey = financeCategoryLearningKey(cleanDescription);
+    const learningKey = statementMerchantKey(cleanDescription) || financeCategoryLearningKey(cleanDescription);
     const parcel = input.kind === "cartao" ? raw.description.match(/\b(\d{1,2})\s*\/\s*(\d{1,2})\b/) : null;
     const installment = parcel && +parcel[1] > 0 && +parcel[2] > 1 && +parcel[1] <= +parcel[2] ? { number: +parcel[1], total: +parcel[2] } : undefined;
     const movementHint = /\b(entre (minhas|suas|proprias) contas|mesma titularidade)\b/.test(folded) ? "Transferência própria — conferir" : /\b(aplicacao|resgate|investimento|rendimento)\b/.test(folded) ? "Investimento — conferir" : /\b(estorno|reembolso)\b/.test(folded) ? "Estorno — conferir" : /\b(assinatura|netflix|spotify|mensalidade)\b/.test(folded) ? "Possível assinatura" : undefined;
@@ -323,7 +393,7 @@ export function buildStatementReview(input: {
     let categorySource: StatementRow["categorySource"] = null;
     const learnedHit = learned.find(
       (row) =>
-        row.type === type && financeCategoryLearningKey(row.description) === learningKey,
+        row.type === type && (statementMerchantKey(row.description) || financeCategoryLearningKey(row.description)) === learningKey,
     );
     if (learnedHit && input.categories.some((c) => c.id === learnedHit.categoryId)) {
       categoryId = learnedHit.categoryId;
@@ -351,35 +421,6 @@ export function buildStatementReview(input: {
       }
     }
 
-    const importKey = statementImportKey(input.kind, {
-      date: raw.date,
-      amountCents,
-      type,
-      cleanDescription,
-      bankId: raw.bankId,
-    });
-    let duplicate = false;
-    let duplicateReason: string | null = null;
-    if (seenImportKeys.has(importKey)) {
-      duplicate = true;
-      duplicateReason = "Repetida no próprio arquivo";
-    } else if (existing.some((entry) => entry.importKey === importKey)) {
-      duplicate = true;
-      duplicateReason = "Já importada antes";
-    } else if (
-      existing.some(
-        (entry) =>
-          entry.date === raw.date &&
-          entry.amountCents === amountCents &&
-          entry.type === type &&
-          descriptionSimilar(entry.description, cleanDescription),
-      )
-    ) {
-      duplicate = true;
-      duplicateReason = "Parece já lançada (mesma data, valor e descrição)";
-    }
-    seenImportKeys.add(importKey);
-
     return {
       id: index,
       date: raw.date,
@@ -393,14 +434,16 @@ export function buildStatementReview(input: {
       isPixReceived,
       categoryId,
       categorySource,
-      duplicate,
-      duplicateReason,
-      selected: !duplicate && !isCardBillPayment,
+      duplicate: false,
+      duplicateReason: null,
+      selected: !isCardBillPayment,
       learningKey,
       movementHint,
       installment,
     };
   });
+  const matches = reconcileStatementRows(reviewed, existing, input.kind, input.accountId);
+  return reviewed.map((row, i) => ({ ...row, ...matches[i], selected: !matches[i].duplicate && !row.isCardBillPayment }));
 }
 
 /**
