@@ -1,3 +1,7 @@
+import { useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { StatementImportDialog } from "@/components/finance/statement-import-dialog";
+import { createFinanceCategory } from "@/lib/finance-categories.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import { Sparkles } from "lucide-react";
 import { brandedRouteHead } from "@/config/brand";
@@ -22,12 +26,16 @@ const SUGGESTIONS = [
 function MarciaChatPage() {
   const branding = useBrand();
   const ctx = Route.useRouteContext();
+  const [statementFile, setStatementFile] = useState<File | null>(null);
+  const createCategory = useServerFn(createFinanceCategory);
   const controller = useMarciaFinanceChat(ctx.company?.id, {
     canManageCategories: canManageFinanceCategories(ctx.membership?.role),
   });
   return (
     <MarciaChatShell assistantName={branding.assistantName}>
+      {ctx.company?.id && <div className="shrink-0 px-3 py-2"><StatementImportDialog companyId={ctx.company.id} canManageCategories={canManageFinanceCategories(ctx.membership?.role)} onCreateCategory={draft => createCategory({data: {...draft, companyId: ctx.company!.id}})} onImported={() => window.dispatchEvent(new CustomEvent("marcia:finance-updated"))} externalFile={statementFile} onFileConsumed={() => setStatementFile(null)} /></div>}
       <MarciaChat
+        onStatementFile={setStatementFile}
         controller={controller}
         assistantName={branding.assistantName}
         suggestions={SUGGESTIONS}

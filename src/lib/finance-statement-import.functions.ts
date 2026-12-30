@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { financeCardTransactionMetadata } from "./finance-balance";
 import { buildLearnedFinanceCategories } from "./finance-local-parse";
 import { isIsoDate } from "./finance-period";
-import { statementImportKey, type StatementKind } from "./finance-statement-import";
+import { cleanStatementDescription, statementImportKey, type StatementKind } from "./finance-statement-import";
 
 /**
  * Importação de extrato OFX/CSV: prepara a revisão (categorias,
@@ -57,8 +57,9 @@ export const prepareFinanceStatementImport = createServerFn({ method: "POST" })
       // Aprendizado pelo histórico confirmado, igual ao chat/Telegram.
       db
         .from("fin_lancamento")
-        .select("descricao,categoria_id,tipo,forma_pagamento")
+        .select("descricao,categoria_id,tipo,forma_pagamento,metadata")
         .eq("company_id", data.companyId)
+        .eq("created_by", context.userId)
         .not("categoria_id", "is", null)
         .neq("status", "cancelado")
         .order("created_at", { ascending: false })
@@ -74,6 +75,7 @@ export const prepareFinanceStatementImport = createServerFn({ method: "POST" })
     ]);
     if (categories.error) throw new Error(categories.error.message);
     if (accounts.error) throw new Error(accounts.error.message);
+    if (existingRows.error) throw new Error("Não foi possível verificar duplicidades. Tente novamente.");
 
     return {
       // Categoria "ambos" vale para receita e despesa.
@@ -90,12 +92,12 @@ export const prepareFinanceStatementImport = createServerFn({ method: "POST" })
         ? []
         : buildLearnedFinanceCategories(
             (learnedRows.data || []).map((row: any) => ({
-              description: row.descricao,
+              description: row.metadata?.merchant_original || row.descricao,
               categoryId: row.categoria_id,
               type: row.tipo,
               paymentMethod: row.forma_pagamento,
             })),
-          ),
+          ).map((entry) => ({ ...entry, displayName: (learnedRows.data || []).find((row: any) => row.metadata?.merchant_original === entry.description && row.categoria_id === entry.categoryId)?.descricao })),
       existing: existingRows.error
         ? []
         : (existingRows.data || []).map((row: any) => ({
@@ -118,6 +120,7 @@ type ImportRowInput = {
   paymentMethod?: string | null;
   bankId?: string | null;
   isCardBillPayment?: boolean;
+  installment?: { number: number; total: number };
 };
 
 export const importFinanceStatement = createServerFn({ method: "POST" })
@@ -133,7 +136,8 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
       if (!companyId) throw new Error("Conta não informada.");
       if (input?.kind !== "conta" && input?.kind !== "cartao")
         throw new Error("Escolha extrato da conta ou do cartão.");
-      const rows = Array.isArray(input?.rows) ? input.rows.slice(0, 500) : [];
+      const rows = Array.isArray(input?.rows) ? input.rows : [];
+      if (rows.length > 500) throw new Error("O limite é 500 lançamentos por importação. Divida em períodos menores.");
       if (rows.length === 0) throw new Error("Nenhuma linha selecionada para importar.");
       for (const row of rows) {
         if (!isIsoDate(String(row?.date || ""))) throw new Error("Linha com data inválida.");
@@ -141,7 +145,7 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
           throw new Error("Linha com valor inválido.");
         if (row.type !== "receita" && row.type !== "despesa")
           throw new Error("Linha com tipo inválido.");
-        if (!String(row?.cleanDescription || "").trim())
+        if (typeof row.description !== "string" || typeof row.cleanDescription !== "string" || !String(row?.cleanDescription || "").trim())
           throw new Error("Linha sem descrição.");
       }
       return {
@@ -165,7 +169,7 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
         .eq("company_id", data.companyId)
         .in("id", categoryIds);
       if (error) throw new Error(error.message);
-      const byId = new Map((categories || []).map((row: any) => [row.id, row]));
+      const byId = new Map<string, any>((categories || []).map((row: any) => [row.id, row]));
       for (const row of data.rows) {
         if (!row.categoryId) continue;
         const category = byId.get(row.categoryId);
@@ -201,6 +205,7 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
       (already || []).map((row: any) => row.metadata?.import_key).filter(Boolean),
     );
 
+    const batchId = crypto.randomUUID();
     let skippedDuplicates = 0;
     let skippedCardBillPayments = 0;
     const seen = new Set<string>();
@@ -233,7 +238,11 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
             import_kind: data.kind,
             import_key: importKey,
             bank_id: row.bankId || null,
+            import_batch: batchId,
+            merchant_original: cleanStatementDescription(row.description),
           }),
+          parcela_numero: isCard && Number.isInteger(row.installment?.number) && Number.isInteger(row.installment?.total) && row.installment!.number > 0 && row.installment!.total >= row.installment!.number && row.installment!.total <= 99 ? row.installment!.number : null,
+          parcela_total: isCard && Number.isInteger(row.installment?.number) && Number.isInteger(row.installment?.total) && row.installment!.number > 0 && row.installment!.total >= row.installment!.number && row.installment!.total <= 99 ? row.installment!.total : null,
           status: "pago",
           vencimento: row.date,
           // Cartão fora do saldo até a quitação, como o modelo atual.
@@ -252,8 +261,65 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
       if (error) throw new Error(error.message);
     }
     return {
+      batchId,
       imported: inserts.length,
       skippedDuplicates,
       skippedCardBillPayments,
     };
+  });
+
+/** History is scoped to the authenticated importer; legacy entries are left alone. */
+export const listFinanceStatementImports = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { companyId: string }) => ({ companyId: String(input?.companyId || "") }))
+  .handler(async ({ context, data }) => {
+    await authorize(context, data.companyId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const { data: rows, error } = await db.from("fin_lancamento")
+      .select("metadata,created_at,status,valor_cents,tipo")
+      .eq("company_id", data.companyId).eq("created_by", context.userId)
+      .eq("metadata->>channel", "importacao_extrato")
+      .not("metadata->>import_batch", "is", null)
+      .order("created_at", { ascending: false }).limit(1000);
+    if (error) throw new Error(error.message);
+    const batches = new Map<string, { id: string; createdAt: string; kind: string; count: number; active: number }>();
+    for (const row of rows || []) {
+      const id = row.metadata?.import_batch;
+      if (!id) continue;
+      const batch = batches.get(id) || { id, createdAt: row.created_at, kind: row.metadata?.import_kind, count: 0, active: 0 };
+      batch.count++;
+      if (row.status !== "cancelado") batch.active++;
+      batches.set(id, batch);
+    }
+    return [...batches.values()].slice(0, 20);
+  });
+
+/** Soft cancellation only; never alter previous imports, settled card bills or edited entries. */
+export const undoFinanceStatementImport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { companyId: string; batchId: string }) => {
+    if (!/^[0-9a-f-]{36}$/i.test(input?.batchId || "")) throw new Error("Importação inválida.");
+    return { companyId: String(input.companyId), batchId: String(input.batchId) };
+  })
+  .handler(async ({ context, data }) => {
+    await authorize(context, data.companyId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const scope = (q: any) => q.eq("company_id", data.companyId)
+      .eq("created_by", context.userId)
+      .eq("metadata->>channel", "importacao_extrato")
+      .eq("metadata->>import_batch", data.batchId);
+    const { data: rows, error } = await scope(db.from("fin_lancamento").select("id,created_at,updated_at,status,metadata")).neq("status", "cancelado");
+    if (error) throw new Error(error.message);
+    if (!rows?.length) throw new Error("Não há lançamentos ativos nessa importação.");
+    if (rows.some((row: any) => row.updated_at !== row.created_at || row.metadata?.card_payment_batch_id || row.metadata?.card_settlement === "settled"))
+      throw new Error("Essa importação contém lançamentos editados ou quitados. Revise-os individualmente.");
+    // All lines in one INSERT share their timestamp. Match it to avoid overwriting a later edit.
+    const timestamp = rows[0].updated_at;
+    if (rows.some((row: any) => row.updated_at !== timestamp)) throw new Error("Os lançamentos precisam de revisão individual.");
+    const { data: result, error: updateError } = await scope(db.from("fin_lancamento").update({status:"cancelado"}))
+      .eq("updated_at", timestamp).in("id", rows.map((row: any) => row.id)).neq("status","cancelado").select("id");
+    if (updateError) throw new Error(updateError.message);
+    return { cancelled: result?.length || 0, requested: rows.length };
   });

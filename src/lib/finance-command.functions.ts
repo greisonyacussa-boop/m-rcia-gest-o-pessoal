@@ -555,7 +555,7 @@ export const interpretFinanceCommand = createServerFn({ method: "POST" })
       const rawFile = !imageDataUrl && input?.fileDataUrl ? String(input.fileDataUrl) : null;
       const pdfDataUrl =
         rawFile && /^data:application\/pdf;base64,/i.test(rawFile) ? rawFile : null;
-      if (rawFile && !pdfDataUrl) throw new Error("Envie uma foto (PNG, JPG, WebP) ou um PDF.");
+      if (rawFile) throw new Error("Use Importar extrato para PDFs protegidos ou extratos completos. Para comprovante avulso, envie uma foto.");
       const fileName =
         String(input?.fileName || "comprovante.pdf")
           .replace(/[^\p{L}\p{N} ._()-]/gu, "")

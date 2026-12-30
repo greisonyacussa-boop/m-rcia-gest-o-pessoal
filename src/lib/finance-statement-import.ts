@@ -44,6 +44,8 @@ export type StatementRow = {
   duplicateReason: string | null;
   selected: boolean;
   learningKey: string;
+  movementHint?: string;
+  installment?: { number: number; total: number };
 };
 
 export type ExistingFinanceEntry = {
@@ -144,7 +146,7 @@ function detectPaymentMethod(raw: string, kind: StatementKind): string | null {
   if (/\bpix\b/.test(text)) return "pix";
   if (/\bboleto\b/.test(text)) return "boleto";
   if (/\b(ted|doc|transferencia)\b/.test(text)) return "transferencia";
-  if (/\b(cartao|debito|credito)\b/.test(text)) return "cartao";
+  if (/\b(cartao|debito|credito)\b/.test(text)) return "outro"; // conta: saída já realizada; não cria dívida de cartão
   return null;
 }
 
@@ -267,10 +269,11 @@ export function statementImportKey(kind: StatementKind, row: {
   amountCents: number;
   type: string;
   cleanDescription: string;
+  description?: string;
   bankId?: string | null;
 }): string {
   if (row.bankId) return `extrato:${kind}:banco:${row.bankId}`;
-  return `extrato:${kind}:${row.date}:${row.type}:${row.amountCents}:${financeCategoryLearningKey(row.cleanDescription)}`;
+  return `extrato:${kind}:${row.date}:${row.type}:${row.amountCents}:${financeCategoryLearningKey(row.description ? cleanStatementDescription(row.description) : row.cleanDescription)}`;
 }
 
 function descriptionSimilar(a: string, b: string): boolean {
@@ -308,10 +311,13 @@ export function buildStatementReview(input: {
     const cleanDescription = cleanStatementDescription(raw.description);
     const folded = fold(raw.description);
     const isCardBillPayment =
-      input.kind === "conta" && type === "despesa" && CARD_BILL_PAYMENT.test(folded);
+      CARD_BILL_PAYMENT.test(folded) && (input.kind === "cartao" || type === "despesa");
     const isPixReceived =
       input.kind === "conta" && type === "receita" && /\bpix\b/.test(folded);
     const learningKey = financeCategoryLearningKey(cleanDescription);
+    const parcel = input.kind === "cartao" ? raw.description.match(/\b(\d{1,2})\s*\/\s*(\d{1,2})\b/) : null;
+    const installment = parcel && +parcel[1] > 0 && +parcel[2] > 1 && +parcel[1] <= +parcel[2] ? { number: +parcel[1], total: +parcel[2] } : undefined;
+    const movementHint = /\b(entre (minhas|suas|proprias) contas|mesma titularidade)\b/.test(folded) ? "Transferência própria — conferir" : /\b(aplicacao|resgate|investimento|rendimento)\b/.test(folded) ? "Investimento — conferir" : /\b(estorno|reembolso)\b/.test(folded) ? "Estorno — conferir" : /\b(assinatura|netflix|spotify|mensalidade)\b/.test(folded) ? "Possível assinatura" : undefined;
 
     let categoryId: string | null = null;
     let categorySource: StatementRow["categorySource"] = null;
@@ -378,7 +384,7 @@ export function buildStatementReview(input: {
       id: index,
       date: raw.date,
       description: raw.description,
-      cleanDescription,
+      cleanDescription: learnedHit?.displayName || cleanDescription,
       amountCents,
       type,
       paymentMethod: detectPaymentMethod(raw.description, input.kind),
@@ -391,6 +397,8 @@ export function buildStatementReview(input: {
       duplicateReason,
       selected: !duplicate && !isCardBillPayment,
       learningKey,
+      movementHint,
+      installment,
     };
   });
 }

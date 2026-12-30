@@ -1,3 +1,6 @@
+import { StatementImportDialog } from "@/components/finance/statement-import-dialog";
+import { createFinanceCategory } from "@/lib/finance-categories.functions";
+import { canManageFinanceCategories } from "@/lib/finance-category-rules";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -14,6 +17,7 @@ export const Route = createFileRoute("/app/cartao")({
 function FinanceCardPage() {
   const ctx = Route.useRouteContext();
   const companyId = ctx.company?.id;
+  const createCategory = useServerFn(createFinanceCategory);
   const getLedger = useServerFn(getFinanceCardLedger);
   const [data, setData] = useState<FinanceCardLedger | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,6 +67,7 @@ function FinanceCardPage() {
   return (
     <div className={`space-y-4 transition-opacity ${loading ? "opacity-60" : ""}`}>
       {error ? <FinanceError message={error} retry={() => void refresh()} /> : null}
+      <div className="flex justify-end"><StatementImportDialog initialKind="cartao" companyId={companyId} canManageCategories={canManageFinanceCategories(ctx.membership?.role)} onCreateCategory={draft => createCategory({data: {...draft, companyId}})} onImported={() => window.dispatchEvent(new CustomEvent("marcia:finance-updated"))} /></div>
       <FinanceCardOverview
         companyId={companyId}
         data={data}
