@@ -381,7 +381,8 @@ export function buildStatementReview(input: {
     const cleanDescription = cleanStatementDescription(raw.description);
     const folded = fold(raw.description);
     const isCardBillPayment =
-      CARD_BILL_PAYMENT.test(folded) && (input.kind === "cartao" || type === "despesa");
+      (CARD_BILL_PAYMENT.test(folded) && (input.kind === "cartao" || type === "despesa")) ||
+      (input.kind === "cartao" && /^(?:pagamento|pgto)\s+(?:recebido|efetuado|realizado|confirmado)$/.test(folded.trim()));
     const isPixReceived =
       input.kind === "conta" && type === "receita" && /\bpix\b/.test(folded);
     const learningKey = statementMerchantKey(cleanDescription) || financeCategoryLearningKey(cleanDescription);

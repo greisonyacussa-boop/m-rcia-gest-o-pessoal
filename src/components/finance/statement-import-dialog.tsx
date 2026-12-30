@@ -160,7 +160,7 @@ export function StatementImportDialog({
       // Primeira leitura só para descobrir o período do arquivo.
       const probe = buildStatementReview({ text, kind: chosenKind, categories: [] });
       if (probe.length === 0) {
-        toast.error("Não achei lançamentos seguros nesse arquivo. Tente OFX/CSV ou, para comprovante avulso, envie uma foto.");
+        toast.error(isPdf && chosenKind === "cartao" ? "Não reconheci as compras desta fatura. Nenhum lançamento foi salvo. Confira os detalhes abaixo." : "Não achei lançamentos seguros nesse arquivo. Tente OFX/CSV ou, para comprovante avulso, envie uma foto.");
         return;
       }
       const dates = probe.map((row) => row.date).sort();
@@ -333,6 +333,12 @@ export function StatementImportDialog({
                 <CreditCard /> Extrato do cartão
               </Button>
             </div>
+            {documentInfo?.warnings.length && !lockedFile ? (
+              <div role="alert" className="space-y-2 rounded-xl border border-amber-500 p-3 text-sm">
+                {documentInfo.warnings.map(w => <p key={w}>{w}</p>)}
+                {documentInfo.skippedLines.length > 0 && <details><summary className="cursor-pointer">Ver linhas que o leitor não reconheceu ({documentInfo.skippedLines.length})</summary><ul className="mt-2 max-h-48 space-y-1 overflow-y-auto break-words">{documentInfo.skippedLines.map((line, i) => <li key={i} className="border-t pt-1">{line}</li>)}</ul></details>}
+              </div>
+            ) : null}
             {lockedFile && (
               <div className="space-y-2 rounded-xl border p-3">
                 <p className="font-medium">PDF protegido por senha</p>
