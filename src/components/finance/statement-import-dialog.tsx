@@ -88,7 +88,7 @@ export function StatementImportDialog({
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [documentInfo, setDocumentInfo] = useState<{ bank: string | null; cardLast4: string | null; warnings: string[]; skippedLines: string[]; opening: number | null; closing: number | null } | null>(null);
+  const [documentInfo, setDocumentInfo] = useState<{ bank: string | null; cardLast4: string | null; cardLast4s: string[]; invoiceDate: string | null; invoiceTotalCents: number | null; warnings: string[]; skippedLines: string[]; opening: number | null; closing: number | null } | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<StatementRow[] | null>(null);
@@ -154,8 +154,8 @@ export function StatementImportDialog({
       const detected = detectStatementDocument(source);
       const chosenKind = detected.kind || kind;
       setKind(chosenKind);
-      const converted = isPdf ? parseStatementPdfText(source, chosenKind) : { text: source, warnings: [], skippedLines: [], opening: null, closing: null };
-      setDocumentInfo({ ...detected, warnings: converted.warnings, skippedLines: converted.skippedLines, opening: converted.opening, closing: converted.closing });
+      const converted = isPdf ? parseStatementPdfText(source, chosenKind, file.name) : { text: source, warnings: [], skippedLines: [], opening: null, closing: null, invoiceDate: null, invoiceTotalCents: null };
+      setDocumentInfo({ ...detected, warnings: converted.warnings, skippedLines: converted.skippedLines, opening: converted.opening, closing: converted.closing, invoiceDate: converted.invoiceDate, invoiceTotalCents: converted.invoiceTotalCents });
       const text = converted.text;
       // Primeira leitura só para descobrir o período do arquivo.
       const probe = buildStatementReview({ text, kind: chosenKind, categories: [] });
@@ -163,7 +163,7 @@ export function StatementImportDialog({
         toast.error(isPdf && chosenKind === "cartao" ? "Não reconheci as compras desta fatura. Nenhum lançamento foi salvo. Confira os detalhes abaixo." : "Não achei lançamentos seguros nesse arquivo. Tente OFX/CSV ou, para comprovante avulso, envie uma foto.");
         return;
       }
-      const dates = probe.map((row) => row.date).sort();
+      const dates = probe.flatMap(row => row.invoiceDate ? [row.date, row.invoiceDate] : [row.date]).sort();
       const prepared: any = await prepare({
         data: { companyId, from: dates[0], to: dates[dates.length - 1] },
       });
@@ -252,6 +252,9 @@ export function StatementImportDialog({
               paymentMethod: row.paymentMethod,
               bankId: row.bankId,
               installment: row.installment,
+              invoiceDate: row.invoiceDate,
+              purchaseDate: row.purchaseDate,
+              sourceCardLast4: row.sourceCardLast4,
               isCardBillPayment: row.isCardBillPayment,
               reviewedDuplicateId: row.duplicate && row.selected ? row.matchedEntryId : null,
             })),
@@ -283,7 +286,7 @@ export function StatementImportDialog({
     setRows(current => {
       if (!current) return current;
       const matches = reconcileStatementRows(current, existing, kind, next);
-      return current.map((row, index) => ({...row, ...matches[index], selected: !matches[index].duplicate && !row.isCardBillPayment && (row.duplicate || row.selected)}));
+      return current.map((row, index) => ({...row, ...matches[index], selected: !matches[index].duplicate && !row.isCardBillPayment && !row.cardExclusion && (row.duplicate || row.selected)}));
     });
   }
 
@@ -374,6 +377,22 @@ export function StatementImportDialog({
           <div className="space-y-4">
             <p className="font-medium">{kind === "cartao" ? "Fatura de cartão" : "Extrato bancário"}{documentInfo?.bank ? " · " + documentInfo.bank : ""}{documentInfo?.cardLast4 ? " · final " + documentInfo.cardLast4 : ""}</p>
             <p className="text-sm text-muted-foreground">Período dos lançamentos: {dateLabel([...rows].sort((a,b) => a.date.localeCompare(b.date))[0].date)} a {dateLabel([...rows].sort((a,b) => b.date.localeCompare(a.date))[0].date)}. Confira o tipo e os valores antes de salvar.</p>
+            {documentInfo?.invoiceDate && (
+              <div className="space-y-1 rounded-xl border p-3 text-sm">
+                <p className="font-medium">Fatura com vencimento em {dateLabel(documentInfo.invoiceDate)}</p>
+                {documentInfo.cardLast4s.length > 0 && <p>Cartões identificados: {documentInfo.cardLast4s.join(", ")}</p>}
+                {documentInfo.invoiceTotalCents != null && <p>Valor informado pelo banco: {money(documentInfo.invoiceTotalCents)}</p>}
+                <p>Compras reconhecidas, sem pagamentos e após estornos: {money(rows.filter(r => !r.isCardBillPayment).reduce((sum,r) => sum + (r.type === "despesa" ? r.amountCents : -r.amountCents), 0))}</p>
+                <p className="text-muted-foreground">O total da fatura pode incluir saldos anteriores, juros e outros créditos. Confira com o PDF. As compras novas entram no mês de vencimento da fatura, preservando a data original.</p>
+              </div>
+            )}
+            {rows.some(r => r.cardExclusion) && (
+              <div className="space-y-1 rounded-xl border border-amber-500 p-3 text-sm">
+                <p className="font-medium">Estornos e créditos do cartão</p>
+                <p>Estornos integrais com uma compra correspondente nesta fatura excluem o par da importação. Outros créditos ficam fora do saldo bancário e precisam de conferência manual; registros anteriores não são alterados.</p>
+                {!documentInfo?.warnings.length && <label className="flex gap-2"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} /> Conferi os créditos e estornos antes de importar.</label>}
+              </div>
+            )}
             {documentInfo?.opening != null && documentInfo?.closing != null && (
               <div className="rounded-xl border p-3 text-sm">Saldo inicial: {money(documentInfo.opening)} · Saldo final informado: {money(documentInfo.closing)} · Diferença da conferência: {money(documentInfo.closing - documentInfo.opening - rows.reduce((sum, row) => sum + (row.type === "receita" ? row.amountCents : -row.amountCents), 0))}</div>
             )}
@@ -390,7 +409,7 @@ export function StatementImportDialog({
                 {totals?.count} selecionadas
               </span>
               <span className="rounded-full bg-muted px-3 py-1">
-                Entradas {money(totals?.incomeCents || 0)}
+                {kind === "cartao" ? "Créditos selecionados" : "Entradas"} {money(totals?.incomeCents || 0)}
               </span>
               <span className="rounded-full bg-muted px-3 py-1">
                 Saídas {money(totals?.expenseCents || 0)}
@@ -521,7 +540,7 @@ export function StatementImportDialog({
                     type="checkbox"
                     className="size-5 shrink-0"
                     checked={row.selected}
-                    disabled={busy || row.isCardBillPayment || row.duplicateKind === "imported" || row.duplicateKind === "file"}
+                    disabled={busy || row.isCardBillPayment || !!row.cardExclusion || row.duplicateKind === "imported" || row.duplicateKind === "file"}
                     aria-label={"Selecionar " + row.cleanDescription}
                     onChange={(event) =>
                       setRows((current) =>
@@ -542,6 +561,9 @@ export function StatementImportDialog({
                       {row.duplicate ? ` · ${row.duplicateReason}` : ""}
                       {row.matchedDescription && <span className="block font-medium text-amber-600">Registro existente: {row.matchedDescription}{row.matchedDate ? " · " + dateLabel(row.matchedDate) : ""}</span>}
                       {row.isCardBillPayment ? " · pagamento de fatura, não duplica" : ""}
+                      {row.cardExclusion === "refund" ? " · crédito do cartão (não é entrada na conta)" : row.cardExclusion === "refunded-purchase" ? " · compra estornada nesta fatura" : ""}
+                      {row.sourceCardLast4 ? " · cartão final " + row.sourceCardLast4 : ""}
+                      {row.purchaseDate && row.purchaseDate !== row.date ? " · compra original " + dateLabel(row.purchaseDate) : ""}
                       {row.movementHint ? " · " + row.movementHint : ""}
                       {row.installment ? " · parcela " + row.installment.number + "/" + row.installment.total : ""}
                     </span>
@@ -579,7 +601,7 @@ export function StatementImportDialog({
               <Button
                 type="button"
                 className="min-h-14 min-w-0 flex-1 whitespace-normal rounded-2xl px-2 text-sm sm:text-base"
-                disabled={busy || !totals || totals.count === 0 || Boolean(documentInfo?.warnings.length && !acknowledged)}
+                disabled={busy || !totals || totals.count === 0 || Boolean((documentInfo?.warnings.length || rows.some(r => r.cardExclusion)) && !acknowledged)}
                 onClick={() => void confirmImport()}
               >
                 {busy
