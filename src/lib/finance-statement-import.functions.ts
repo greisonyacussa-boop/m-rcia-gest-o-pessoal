@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { financeCardTransactionMetadata } from "./finance-balance";
 import { buildLearnedFinanceCategories } from "./finance-local-parse";
 import { isIsoDate } from "./finance-period";
-import { cleanStatementDescription, statementImportKey, type StatementKind } from "./finance-statement-import";
+import { cleanStatementDescription, statementImportKey, statementImportKeyBatches, reconcileStatementRows, type ExistingFinanceEntry, type StatementKind } from "./finance-statement-import";
 
 /**
  * Importação de extrato OFX/CSV: prepara a revisão (categorias,
@@ -22,6 +22,36 @@ async function authorize(context: any, companyId: string) {
   await assertCompanyOperational(companyId, { superAdminBypass: access.isSuperAdmin });
 }
 
+const EXISTING_COLUMNS = "id,descricao,tipo,valor_cents,competencia,pago_em,conta_id,forma_pagamento,status,metadata";
+function existingEntry(row: any): ExistingFinanceEntry {
+  const importKind = row.metadata?.import_kind;
+  const kind = importKind === "conta" || importKind === "cartao" ? importKind :
+    row.metadata?.card_settlement || (row.forma_pagamento === "cartao" && !row.conta_id) ? "cartao" : "conta";
+  return {
+    id: row.id, date: String(row.competencia).slice(0,10), paidDate: row.pago_em ? String(row.pago_em).slice(0,10) : null,
+    amountCents: Number(row.valor_cents || 0), type: row.tipo, description: row.descricao,
+    originalDescription: row.metadata?.merchant_original || null, importKey: row.metadata?.import_key || null,
+    accountId: row.conta_id, kind, status: row.status,
+  };
+}
+async function readExistingStatementRows(db: any, companyId: string, from: string, to: string) {
+  const byId = new Map<string, ExistingFinanceEntry>();
+  // Page the whole period, including payments made in the period but entered under another competence.
+  for (const field of ["competencia", "pago_em"]) {
+    const upper = field === "pago_em" ? new Date(Date.parse(to + "T00:00:00Z") + 86400000).toISOString().slice(0,10) : to;
+    for (let offset = 0; ; offset += 500) {
+      let query = db.from("fin_lancamento").select(EXISTING_COLUMNS).eq("company_id",companyId)
+        .neq("status","cancelado").gte(field,from);
+      query = field === "pago_em" ? query.lt(field,upper) : query.lte(field,upper);
+      const {data,error} = await query.order("id").range(offset, offset + 499);
+      if (error) throw new Error("Não foi possível conferir os lançamentos já registrados. Nenhum novo lançamento foi salvo.");
+      for (const row of data || []) byId.set(row.id, existingEntry(row));
+      if (!data || data.length < 500) break;
+      if (offset >= 9500) throw new Error("Período muito grande. Divida o extrato em períodos menores.");
+    }
+  }
+  return [...byId.values()];
+}
 export const prepareFinanceStatementImport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { companyId: string; from: string; to: string }) => {
@@ -64,18 +94,10 @@ export const prepareFinanceStatementImport = createServerFn({ method: "POST" })
         .neq("status", "cancelado")
         .order("created_at", { ascending: false })
         .limit(500),
-      db
-        .from("fin_lancamento")
-        .select("descricao,tipo,valor_cents,competencia,metadata")
-        .eq("company_id", data.companyId)
-        .neq("status", "cancelado")
-        .gte("competencia", data.from)
-        .lte("competencia", data.to)
-        .limit(2000),
+      readExistingStatementRows(db, data.companyId, data.from, data.to),
     ]);
     if (categories.error) throw new Error(categories.error.message);
     if (accounts.error) throw new Error(accounts.error.message);
-    if (existingRows.error) throw new Error("Não foi possível verificar duplicidades. Tente novamente.");
 
     return {
       // Categoria "ambos" vale para receita e despesa.
@@ -98,15 +120,7 @@ export const prepareFinanceStatementImport = createServerFn({ method: "POST" })
               paymentMethod: row.forma_pagamento,
             })),
           ).map((entry) => ({ ...entry, displayName: (learnedRows.data || []).find((row: any) => row.metadata?.merchant_original === entry.description && row.categoria_id === entry.categoryId)?.descricao })),
-      existing: existingRows.error
-        ? []
-        : (existingRows.data || []).map((row: any) => ({
-            date: String(row.competencia).slice(0, 10),
-            amountCents: Number(row.valor_cents || 0),
-            type: row.tipo,
-            description: row.descricao,
-            importKey: row.metadata?.import_key || null,
-          })),
+      existing: existingRows,
     };
   });
 
@@ -121,6 +135,8 @@ type ImportRowInput = {
   bankId?: string | null;
   isCardBillPayment?: boolean;
   installment?: { number: number; total: number };
+  reviewedDuplicateId?: string | null;
+  selected?: boolean;
 };
 
 export const importFinanceStatement = createServerFn({ method: "POST" })
@@ -138,7 +154,7 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
         throw new Error("Escolha extrato da conta ou do cartão.");
       const rows = Array.isArray(input?.rows) ? input.rows : [];
       if (rows.length > 500) throw new Error("O limite é 500 lançamentos por importação. Divida em períodos menores.");
-      if (rows.length === 0) throw new Error("Nenhuma linha selecionada para importar.");
+      if (rows.length === 0 || !rows.some(row => row.selected !== false)) throw new Error("Nenhuma linha selecionada para importar.");
       for (const row of rows) {
         if (!isIsoDate(String(row?.date || ""))) throw new Error("Linha com data inválida.");
         if (!Number.isSafeInteger(row?.amountCents) || row.amountCents <= 0)
@@ -194,32 +210,37 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
 
     // Reimportar o mesmo arquivo não duplica: chave em metadata.
     const keys = data.rows.map((row) => statementImportKey(data.kind, row));
-    const { data: already, error: alreadyError } = await db
-      .from("fin_lancamento")
-      .select("metadata")
-      .eq("company_id", data.companyId)
-      .neq("status", "cancelado")
-      .in("metadata->>import_key", keys);
-    if (alreadyError) throw new Error(alreadyError.message);
-    const existingKeys = new Set(
-      (already || []).map((row: any) => row.metadata?.import_key).filter(Boolean),
-    );
-
+    const dates = data.rows.map(row => row.date).sort();
+    const existing = await readExistingStatementRows(db, data.companyId, dates[0], dates[dates.length - 1]);
+    const byId = new Map(existing.map(entry => [entry.id, entry]));
+    // PostgREST uses a GET URL for .in(). Hundreds of long keys can exceed
+    // the gateway URL limit and produce the generic "Bad Request".
+    for (const batch of statementImportKeyBatches(keys)) {
+      const { data: already, error } = await db.from("fin_lancamento")
+        .select(EXISTING_COLUMNS).eq("company_id", data.companyId)
+        .neq("status", "cancelado").in("metadata->>import_key", batch);
+      if (error) { console.error("[statement-import] Verificação de chaves", {code: error.code || "unknown", rows: batch.length}); throw new Error("Falha na verificação de duplicidades do extrato. Nenhum lançamento desta importação foi gravado."); }
+      for (const row of already || []) byId.set(row.id, existingEntry(row));
+    }
+    const matches = reconcileStatementRows(data.rows.map(row => ({...row, bankId: row.bankId || null})), [...byId.values()], data.kind, data.accountId);
     const batchId = crypto.randomUUID();
     let skippedDuplicates = 0;
     let skippedCardBillPayments = 0;
-    const seen = new Set<string>();
+    let skippedManual = 0;
     const inserts = data.rows.flatMap((row, index) => {
       const importKey = keys[index];
+      if (row.selected === false) return [];
       if (row.isCardBillPayment) {
         skippedCardBillPayments += 1;
         return [];
       }
-      if (existingKeys.has(importKey) || seen.has(importKey)) {
+      const match = matches[index];
+      if (match.duplicate && (match.duplicateKind === "imported" || match.duplicateKind === "file" ||
+        !match.matchedEntryId || row.reviewedDuplicateId !== match.matchedEntryId)) {
         skippedDuplicates += 1;
+        if (match.duplicateKind === "manual" || match.duplicateKind === "possible") skippedManual += 1;
         return [];
       }
-      seen.add(importKey);
       const isCard = data.kind === "cartao";
       const paymentMethod = isCard ? "cartao" : row.paymentMethod || null;
       return [
@@ -258,12 +279,13 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
 
     if (inserts.length > 0) {
       const { error } = await db.from("fin_lancamento").insert(inserts);
-      if (error) throw new Error(error.message);
+      if (error) { console.error("[statement-import] Inserção", {code: error.code || "unknown", rows: inserts.length}); throw new Error("Não foi possível confirmar o salvamento. Consulte o histórico, confira as categorias e tente novamente."); }
     }
     return {
       batchId,
       imported: inserts.length,
       skippedDuplicates,
+      skippedManual,
       skippedCardBillPayments,
     };
   });

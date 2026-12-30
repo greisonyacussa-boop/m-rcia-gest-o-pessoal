@@ -23,6 +23,8 @@ import {
 import {
   applyStatementCategoryAnswer,
   buildStatementReview,
+  reconcileStatementRows,
+  type ExistingFinanceEntry,
   statementSelectedTotals,
   uncertainStatementGroups,
   type StatementKind,
@@ -86,7 +88,7 @@ export function StatementImportDialog({
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [documentInfo, setDocumentInfo] = useState<{ bank: string | null; cardLast4: string | null; warnings: string[]; opening: number | null; closing: number | null } | null>(null);
+  const [documentInfo, setDocumentInfo] = useState<{ bank: string | null; cardLast4: string | null; warnings: string[]; skippedLines: string[]; opening: number | null; closing: number | null } | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<StatementRow[] | null>(null);
@@ -95,6 +97,8 @@ export function StatementImportDialog({
   const [accountId, setAccountId] = useState<string>("");
   const [newCategoryName, setNewCategoryName] = useState<Record<string, string>>({});
   const [showAll, setShowAll] = useState(false);
+  const [existing, setExisting] = useState<ExistingFinanceEntry[]>([]);
+  const [duplicateOnly, setDuplicateOnly] = useState(false);
 
   const totals = useMemo(() => (rows ? statementSelectedTotals(rows) : null), [rows]);
   const groups = useMemo(() => (rows ? uncertainStatementGroups(rows) : []), [rows]);
@@ -122,6 +126,8 @@ export function StatementImportDialog({
 
   function reset() {
     setRows(null);
+    setExisting([]);
+    setDuplicateOnly(false);
     setHistory(null);
     setUndoId(null);
     setLockedFile(null);
@@ -148,8 +154,8 @@ export function StatementImportDialog({
       const detected = detectStatementDocument(source);
       const chosenKind = detected.kind || kind;
       setKind(chosenKind);
-      const converted = isPdf ? parseStatementPdfText(source, chosenKind) : { text: source, warnings: [], opening: null, closing: null };
-      setDocumentInfo({ ...detected, warnings: converted.warnings, opening: converted.opening, closing: converted.closing });
+      const converted = isPdf ? parseStatementPdfText(source, chosenKind) : { text: source, warnings: [], skippedLines: [], opening: null, closing: null };
+      setDocumentInfo({ ...detected, warnings: converted.warnings, skippedLines: converted.skippedLines, opening: converted.opening, closing: converted.closing });
       const text = converted.text;
       // Primeira leitura só para descobrir o período do arquivo.
       const probe = buildStatementReview({ text, kind: chosenKind, categories: [] });
@@ -163,6 +169,9 @@ export function StatementImportDialog({
       });
       setCategories(prepared.categories);
       setAccounts(prepared.accounts);
+      setExisting(prepared.existing);
+      const selectedAccount = chosenKind === "conta" && prepared.accounts.length === 1 ? prepared.accounts[0].id : "";
+      setAccountId(selectedAccount);
       setRows(
         buildStatementReview({
           text,
@@ -170,6 +179,7 @@ export function StatementImportDialog({
           categories: prepared.categories,
           learned: prepared.learned as LearnedFinanceCategory[],
           existing: prepared.existing,
+          accountId: selectedAccount,
         }),
       );
     } catch (error: any) {
@@ -231,8 +241,8 @@ export function StatementImportDialog({
           kind,
           accountId: kind === "conta" && accountId ? accountId : null,
           rows: rows
-            .filter((row) => row.selected)
             .map((row) => ({
+              selected: row.selected,
               date: row.date,
               description: row.description,
               cleanDescription: row.cleanDescription,
@@ -243,6 +253,7 @@ export function StatementImportDialog({
               bankId: row.bankId,
               installment: row.installment,
               isCardBillPayment: row.isCardBillPayment,
+              reviewedDuplicateId: row.duplicate && row.selected ? row.matchedEntryId : null,
             })),
         },
       });
@@ -258,13 +269,23 @@ export function StatementImportDialog({
       reset();
       onImported();
     } catch (error: any) {
-      toast.error(error?.message || "Não consegui importar o extrato.");
+      toast.error(error?.message === "Bad Request" ? "Falha ao confirmar a importação. Consulte o histórico antes de tentar novamente." : error?.message || "Não consegui importar o extrato.");
     } finally {
       setBusy(false);
     }
   }
 
-  const visibleRows = rows ? (showAll ? rows : rows.slice(0, 30)) : [];
+  const filteredRows = rows?.filter(row => !duplicateOnly || row.duplicate) || [];
+  const visibleRows = showAll || duplicateOnly ? filteredRows : filteredRows.slice(0, 30);
+  function selectAccount(value: string) {
+    const next = value === "none" ? "" : value;
+    setAccountId(next);
+    setRows(current => {
+      if (!current) return current;
+      const matches = reconcileStatementRows(current, existing, kind, next);
+      return current.map((row, index) => ({...row, ...matches[index], selected: !matches[index].duplicate && !row.isCardBillPayment && (row.duplicate || row.selected)}));
+    });
+  }
 
   return (
     <Dialog
@@ -353,6 +374,7 @@ export function StatementImportDialog({
             {!!documentInfo?.warnings.length && (
               <div className="space-y-2 rounded-xl border border-amber-500 p-3 text-sm">
                 {documentInfo.warnings.map(w => <p key={w}>{w}</p>)}
+                {!!documentInfo.skippedLines.length && <details className="rounded-lg border p-2"><summary className="cursor-pointer font-medium">Ver linhas não reconhecidas ({documentInfo.skippedLines.length})</summary><ul className="mt-2 max-h-48 space-y-1 overflow-y-auto break-words text-xs">{documentInfo.skippedLines.map((line, i) => <li key={i} className="border-t py-1">{line}</li>)}</ul><p className="mt-2 text-muted-foreground">Se forem movimentações, confira no extrato e importe via OFX/CSV ou registre manualmente.</p></details>}
                 <label className="flex gap-2"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} /> Conferi o documento original e quero importar somente as linhas reconhecidas.</label>
               </div>
             )}
@@ -369,7 +391,7 @@ export function StatementImportDialog({
               </span>
               {totals && totals.duplicateCount > 0 ? (
                 <span className="rounded-full bg-amber-500/15 px-3 py-1">
-                  {totals.duplicateCount} possível(is) duplicada(s), desmarcada(s)
+                  {totals.duplicateCount} já registrado(s) ou possível(is) duplicada(s)
                 </span>
               ) : null}
               {totals && totals.cardBillCount > 0 ? (
@@ -379,8 +401,17 @@ export function StatementImportDialog({
               ) : null}
             </div>
 
+            <div className="rounded-xl border p-3 text-sm">
+              <p className="font-medium">Conferência com os lançamentos existentes</p>
+              <p className="text-muted-foreground">{existing.length} registro(s) do período consultados. Mesmo que você tenha anotado só até certo dia, a comparação considera o mês inteiro. Nenhum registro anterior será alterado.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button type="button" variant={duplicateOnly ? "default" : "outline"} size="sm" onClick={() => setDuplicateOnly(true)}>Ver já registrados / possíveis duplicados ({totals?.duplicateCount || 0})</Button>
+                <Button type="button" variant={!duplicateOnly ? "default" : "outline"} size="sm" onClick={() => setDuplicateOnly(false)}>Todos os lançamentos</Button>
+              </div>
+              {duplicateOnly && <p className="mt-2 text-muted-foreground">Compare com a descrição existente. Marque novamente somente se for outra movimentação.</p>}
+            </div>
             {kind === "conta" && accounts.length > 0 ? (
-              <Select value={accountId || "none"} onValueChange={(v) => setAccountId(v === "none" ? "" : v)}>
+              <Select value={accountId || "none"} onValueChange={selectAccount}>
                 <SelectTrigger className="h-12 rounded-xl">
                   <SelectValue placeholder="Conta (opcional)" />
                 </SelectTrigger>
@@ -395,7 +426,7 @@ export function StatementImportDialog({
               </Select>
             ) : null}
 
-            {groups.length > 0 ? (
+            {duplicateOnly ? null : groups.length > 0 ? (
               <div className="space-y-3">
                 <p className="font-medium">
                   Ela não sabe {groups.length} {groups.length === 1 ? "categoria" : "categorias"}.
@@ -484,7 +515,7 @@ export function StatementImportDialog({
                     type="checkbox"
                     className="size-5 shrink-0"
                     checked={row.selected}
-                    disabled={busy || row.isCardBillPayment}
+                    disabled={busy || row.isCardBillPayment || row.duplicateKind === "imported" || row.duplicateKind === "file"}
                     aria-label={"Selecionar " + row.cleanDescription}
                     onChange={(event) =>
                       setRows((current) =>
@@ -503,6 +534,7 @@ export function StatementImportDialog({
                     <span className="block text-muted-foreground">
                       {dateLabel(row.date)} · {categoryName(row.categoryId)}
                       {row.duplicate ? ` · ${row.duplicateReason}` : ""}
+                      {row.matchedDescription && <span className="block font-medium text-amber-600">Registro existente: {row.matchedDescription}{row.matchedDate ? " · " + dateLabel(row.matchedDate) : ""}</span>}
                       {row.isCardBillPayment ? " · pagamento de fatura, não duplica" : ""}
                       {row.movementHint ? " · " + row.movementHint : ""}
                       {row.installment ? " · parcela " + row.installment.number + "/" + row.installment.total : ""}
@@ -516,14 +548,14 @@ export function StatementImportDialog({
                   </span>
                 </div>
               ))}
-              {rows.length > visibleRows.length ? (
+              {filteredRows.length > visibleRows.length ? (
                 <Button
                   type="button"
                   variant="ghost"
                   className="w-full"
                   onClick={() => setShowAll(true)}
                 >
-                  Mostrar todas as {rows.length} linhas
+                  Mostrar todas as {filteredRows.length} linhas
                 </Button>
               ) : null}
             </div>
@@ -540,7 +572,7 @@ export function StatementImportDialog({
               </Button>
               <Button
                 type="button"
-                className="h-14 flex-1 rounded-2xl text-base"
+                className="min-h-14 min-w-0 flex-1 whitespace-normal rounded-2xl px-2 text-sm sm:text-base"
                 disabled={busy || !totals || totals.count === 0 || Boolean(documentInfo?.warnings.length && !acknowledged)}
                 onClick={() => void confirmImport()}
               >

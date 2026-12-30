@@ -6,6 +6,7 @@ import {
   parseStatementAmountCents,
   parseStatementDate,
   statementSelectedTotals,
+  statementImportKeyBatches,
   uncertainStatementGroups,
 } from "../src/lib/finance-statement-import";
 import { buildLearnedFinanceCategories } from "../src/lib/finance-local-parse";
@@ -144,4 +145,30 @@ describe("importação de extrato OFX/CSV", () => {
     expect(creditoDebito[1].type).toBe("despesa");
     expect(creditoDebito[1].categoryId).toBe("cat-mercado");
   });
+});
+
+test("conciliação mensal: registros manuais anteriores e novos após dia 17", () => {
+  const text = "Data;Descrição;Valor\n01/12/2026;SAÍDA PIX PIX ENVIADO PARA FARMACIA CENTRAL;-55,00\n15/12/2026;PIX ENVIADO JOAO SILVA;-80,00\n15/12/2026;PIX ENVIADO MARIA SILVA;-80,00\n20/12/2026;SUPERMERCADO;-90,00";
+  const rows = buildStatementReview({text,kind:"conta",categories,accountId:"conta1",existing:[
+    {id:"a",date:"2026-12-01",type:"despesa",description:"Farmácia Central",amountCents:5500,accountId:"conta1",kind:"conta"},
+    {id:"b",date:"2026-12-15",type:"despesa",description:"João Silva",amountCents:8000,accountId:"conta1",kind:"conta"},
+    {id:"c",date:"2026-12-20",type:"despesa",description:"Supermercado",amountCents:9000,accountId:"conta2",kind:"conta"}
+  ]});
+  expect(rows.map(x=>x.selected)).toEqual([false,false,true,true]);
+  expect(rows[0].matchedEntryId).toBe("a");
+  expect(rows[1].matchedEntryId).toBe("b");
+});
+test("mesmo dia e valor com nome manual diferente fica para revisão", () => {
+  const rows = buildStatementReview({text:"Data;Descrição;Valor\n16/12/2026;PIX ENVIADO LOJA XYZ;-100,00",kind:"conta",categories,existing:[{id:"registro",date:"2026-12-16",type:"despesa",description:"Presente",amountCents:10000}]});
+  expect(rows[0].duplicateKind).toBe("possible");
+  expect(rows[0].selected).toBe(false);
+  expect(rows[0].matchedDescription).toBe("Presente");
+});
+
+test("270 chaves de importação não extrapolam tamanho da URL", () => {
+  const keys = Array.from({length:270}, (_,i)=>"extrato:conta:2026-12-15:despesa:1000:empresa muito longa estabelecimento " + i);
+  const batches = statementImportKeyBatches(keys);
+  expect(batches.length).toBeGreaterThan(1);
+  expect(batches.flat()).toEqual(keys);
+  for (const batch of batches) expect(batch.reduce((size,key)=>size+encodeURIComponent(key).length+8,0)).toBeLessThanOrEqual(2400);
 });
