@@ -69,7 +69,11 @@ const CATEGORY_HINTS: Array<[RegExp, string[]]> = [
     ["alimentacao", "restaurante"],
   ],
   [
-    /\b(drogaria|farmacia|remedio|medicamento|medico|dentista|exame|hospital|clinica|plano de saude|vacina|consulta)\b/,
+    /\b(drogaria|farmacia|remedio|medicamento)\b/,
+    ["farmacia", "saude"],
+  ],
+  [
+    /\b(medico|dentista|exame|hospital|clinica|plano de saude|vacina|consulta)\b/,
     ["saude"],
   ],
   [
@@ -102,6 +106,7 @@ const CATEGORY_HINTS: Array<[RegExp, string[]]> = [
 ];
 
 export type LearnedFinanceCategory = {
+  displayName?: string;
   description: string;
   categoryId: string;
   type: "receita" | "despesa";

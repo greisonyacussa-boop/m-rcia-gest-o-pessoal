@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Check, CreditCard, Landmark, Plus, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -30,9 +30,14 @@ import {
 } from "@/lib/finance-statement-import";
 import {
   importFinanceStatement,
+  listFinanceStatementImports,
+  undoFinanceStatementImport,
   prepareFinanceStatementImport,
 } from "@/lib/finance-statement-import.functions";
 import type { LearnedFinanceCategory, LocalFinanceCategory } from "@/lib/finance-local-parse";
+
+import { detectStatementDocument, parseStatementPdfText } from "@/lib/finance-statement-pdf";
+import { readFinancePdf } from "@/lib/finance-pdf-reader";
 
 const money = (cents: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
@@ -52,6 +57,9 @@ export function StatementImportDialog({
   canManageCategories,
   onCreateCategory,
   onImported,
+  initialKind = "conta",
+  externalFile,
+  onFileConsumed,
 }: {
   companyId: string;
   canManageCategories: boolean;
@@ -61,12 +69,24 @@ export function StatementImportDialog({
     color: string;
   }) => Promise<{ id: string; name: string; type: string; color?: string | null }>;
   onImported: () => void;
+  initialKind?: StatementKind;
+  externalFile?: File | null;
+  onFileConsumed?: () => void;
 }) {
   const prepare = useServerFn(prepareFinanceStatementImport);
   const importStatement = useServerFn(importFinanceStatement);
+  const listImports = useServerFn(listFinanceStatementImports);
+  const undoImport = useServerFn(undoFinanceStatementImport);
+  const [history, setHistory] = useState<Awaited<ReturnType<typeof listFinanceStatementImports>> | null>(null);
+  const [undoId, setUndoId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<StatementKind>("conta");
+  const [kind, setKind] = useState<StatementKind>(initialKind);
+  const [lockedFile, setLockedFile] = useState<File | null>(null);
+  const [password, setPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [documentInfo, setDocumentInfo] = useState<{ bank: string | null; cardLast4: string | null; warnings: string[]; opening: number | null; closing: number | null } | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<StatementRow[] | null>(null);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
@@ -80,21 +100,58 @@ export function StatementImportDialog({
   const categoryName = (id: string | null) =>
     categories.find((category) => category.id === id)?.name || "Sem categoria";
 
+  async function loadHistory() {
+    setBusy(true);
+    try { setHistory(await listImports({data:{companyId}})); }
+    catch (error: any) { toast.error(error?.message || "Não foi possível consultar o histórico."); }
+    finally { setBusy(false); }
+  }
+
+  async function undoBatch(batchId: string) {
+    setBusy(true);
+    try {
+      const result = await undoImport({data:{companyId,batchId}});
+      toast.success(result.cancelled + " lançamentos cancelados." + (result.cancelled !== result.requested ? " Alguns foram alterados; confira o extrato." : ""));
+      setUndoId(null);
+      onImported();
+      await loadHistory();
+    } catch (error: any) { toast.error(error?.message || "Não foi possível desfazer."); }
+    finally { setBusy(false); }
+  }
+
   function reset() {
     setRows(null);
+    setHistory(null);
+    setUndoId(null);
+    setLockedFile(null);
+    setPassword("");
+    setPasswordError("");
+    setDocumentInfo(null);
+    setAcknowledged(false);
     setShowAll(false);
     setNewCategoryName({});
     if (fileRef.current) fileRef.current.value = "";
   }
 
-  async function handleFile(file: File) {
+  async function handleFile(file: File, suppliedPassword?: string) {
     setBusy(true);
     try {
-      const text = await file.text();
+      if (!file.size || file.size > 10 * 1024 * 1024) throw new Error("Selecione um arquivo de até 10 MB.");
+      const isPdf = /\.pdf$/i.test(file.name) || file.type === "application/pdf";
+      const source = isPdf ? await readFinancePdf(file, suppliedPassword) : await file.text();
+      setLockedFile(null);
+      setPassword("");
+      setPasswordError("");
+      const detected = detectStatementDocument(source);
+      const chosenKind = detected.kind || kind;
+      setKind(chosenKind);
+      const converted = isPdf ? parseStatementPdfText(source, chosenKind) : { text: source, warnings: [], opening: null, closing: null };
+      setDocumentInfo({ ...detected, warnings: converted.warnings, opening: converted.opening, closing: converted.closing });
+      const text = converted.text;
       // Primeira leitura só para descobrir o período do arquivo.
-      const probe = buildStatementReview({ text, kind, categories: [] });
+      const probe = buildStatementReview({ text, kind: chosenKind, categories: [] });
       if (probe.length === 0) {
-        toast.error("Não achei lançamentos nesse arquivo. Exporte do banco em OFX ou CSV.");
+        toast.error("Não achei lançamentos seguros nesse arquivo. Tente OFX/CSV ou, para comprovante avulso, envie uma foto.");
         return;
       }
       const dates = probe.map((row) => row.date).sort();
@@ -106,18 +163,32 @@ export function StatementImportDialog({
       setRows(
         buildStatementReview({
           text,
-          kind,
+          kind: chosenKind,
           categories: prepared.categories,
           learned: prepared.learned as LearnedFinanceCategory[],
           existing: prepared.existing,
         }),
       );
     } catch (error: any) {
-      toast.error(error?.message || "Não consegui ler esse extrato.");
+      if (error?.name === "PasswordException") {
+        setLockedFile(file);
+        setPassword("");
+        setPasswordError(suppliedPassword ? "Senha incorreta. Tente novamente." : "");
+      } else toast.error(error?.message || "Não consegui ler esse extrato.");
     } finally {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!externalFile) return;
+    reset();
+    setOpen(true);
+    void handleFile(externalFile);
+    onFileConsumed?.();
+    // One-shot attachment handed over from the chat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalFile]);
 
   function answerGroup(groupKey: string, categoryId: string) {
     if (!rows) return;
@@ -166,6 +237,7 @@ export function StatementImportDialog({
               categoryId: row.categoryId,
               paymentMethod: row.paymentMethod,
               bankId: row.bankId,
+              installment: row.installment,
               isCardBillPayment: row.isCardBillPayment,
             })),
         },
@@ -194,6 +266,7 @@ export function StatementImportDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (busy) return;
         setOpen(next);
         if (!next) reset();
       }}
@@ -207,7 +280,7 @@ export function StatementImportDialog({
         <DialogHeader>
           <DialogTitle>Importar extrato do banco</DialogTitle>
           <DialogDescription>
-            Exporte no banco em <strong>OFX</strong> ou <strong>CSV</strong> (sem senha). Conta e
+            Exporte no banco em <strong>PDF</strong> (com ou sem senha), <strong>OFX</strong> ou <strong>CSV</strong>. Conta e
             cartão separados. Ela categoriza o que já sabe, pergunta só o que não sabe e nada é
             salvo sem você confirmar.
           </DialogDescription>
@@ -215,6 +288,8 @@ export function StatementImportDialog({
 
         {!rows ? (
           <div className="space-y-4">
+            <Button variant="ghost" disabled={busy} onClick={() => history ? setHistory(null) : void loadHistory()}>{history ? "Ocultar histórico" : "Histórico de importações"}</Button>
+            {history && <div className="space-y-2">{history.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma importação nova registrada.</p> : history.map(batch => <div key={batch.id} className="rounded-xl border p-3 text-sm"><p>{new Date(batch.createdAt).toLocaleString("pt-BR")} · {batch.kind === "cartao" ? "Cartão" : "Conta"}</p><p>{batch.active} ativos de {batch.count} lançamentos</p>{batch.active > 0 && (undoId === batch.id ? <div className="flex flex-wrap gap-2"><Button variant="destructive" disabled={busy} onClick={() => void undoBatch(batch.id)}>Confirmar cancelamento</Button><Button variant="outline" onClick={() => setUndoId(null)}>Voltar</Button></div> : <Button variant="outline" disabled={busy} onClick={() => setUndoId(batch.id)}>Desfazer importação</Button>)}</div>)}</div>}
             <div className="grid grid-cols-2 gap-3">
               <Button
                 type="button"
@@ -233,14 +308,23 @@ export function StatementImportDialog({
                 <CreditCard /> Extrato do cartão
               </Button>
             </div>
+            {lockedFile && (
+              <div className="space-y-2 rounded-xl border p-3">
+                <p className="font-medium">PDF protegido por senha</p>
+                <p className="text-sm text-muted-foreground">A senha fica no seu dispositivo e não é enviada à IA.</p>
+                <Input type="password" autoComplete="off" placeholder="Senha do PDF" value={password} onChange={(e) => setPassword(e.target.value)} />
+                {passwordError && <p role="alert" className="text-sm text-destructive">{passwordError}</p>}
+                <Button disabled={busy || !password} onClick={() => { const value = password; setPassword(""); void handleFile(lockedFile, value); }}>Desbloquear e analisar</Button>
+              </div>
+            )}
             <input
               ref={fileRef}
               type="file"
-              accept=".ofx,.csv,text/csv"
+              accept=".ofx,.csv,.pdf,text/csv,application/pdf"
               className="hidden"
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (file) void handleFile(file);
+                if (file) { reset(); void handleFile(file); }
               }}
             />
             <Button
@@ -249,11 +333,22 @@ export function StatementImportDialog({
               disabled={busy}
               onClick={() => fileRef.current?.click()}
             >
-              <Upload /> {busy ? "Lendo o arquivo..." : "Escolher arquivo OFX ou CSV"}
+              <Upload /> {busy ? "Lendo o arquivo..." : "Escolher PDF, OFX ou CSV"}
             </Button>
           </div>
         ) : (
           <div className="space-y-4">
+            <p className="font-medium">{kind === "cartao" ? "Fatura de cartão" : "Extrato bancário"}{documentInfo?.bank ? " · " + documentInfo.bank : ""}{documentInfo?.cardLast4 ? " · final " + documentInfo.cardLast4 : ""}</p>
+            <p className="text-sm text-muted-foreground">Período dos lançamentos: {dateLabel([...rows].sort((a,b) => a.date.localeCompare(b.date))[0].date)} a {dateLabel([...rows].sort((a,b) => b.date.localeCompare(a.date))[0].date)}. Confira o tipo e os valores antes de salvar.</p>
+            {documentInfo?.opening != null && documentInfo?.closing != null && (
+              <div className="rounded-xl border p-3 text-sm">Saldo inicial: {money(documentInfo.opening)} · Saldo final informado: {money(documentInfo.closing)} · Diferença da conferência: {money(documentInfo.closing - documentInfo.opening - rows.reduce((sum, row) => sum + (row.type === "receita" ? row.amountCents : -row.amountCents), 0))}</div>
+            )}
+            {!!documentInfo?.warnings.length && (
+              <div className="space-y-2 rounded-xl border border-amber-500 p-3 text-sm">
+                {documentInfo.warnings.map(w => <p key={w}>{w}</p>)}
+                <label className="flex gap-2"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} /> Conferi o documento original e quero importar somente as linhas reconhecidas.</label>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2 text-sm">
               <span className="rounded-full bg-muted px-3 py-1">{rows.length} linhas</span>
               <span className="rounded-full bg-muted px-3 py-1">
@@ -374,7 +469,7 @@ export function StatementImportDialog({
 
             <div className="space-y-1">
               {visibleRows.map((row) => (
-                <label
+                <div
                   key={row.id}
                   className="flex items-center gap-3 rounded-xl border px-3 py-2 text-sm"
                 >
@@ -382,6 +477,8 @@ export function StatementImportDialog({
                     type="checkbox"
                     className="size-5 shrink-0"
                     checked={row.selected}
+                    disabled={busy || row.isCardBillPayment}
+                    aria-label={"Selecionar " + row.cleanDescription}
                     onChange={(event) =>
                       setRows((current) =>
                         (current || []).map((item) =>
@@ -391,11 +488,17 @@ export function StatementImportDialog({
                     }
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{row.cleanDescription}</span>
+                    <Input aria-label="Nome do estabelecimento" className="h-9" value={row.cleanDescription} disabled={busy} onChange={(event) => setRows(current => (current || []).map(item => item.learningKey === row.learningKey && item.type === row.type ? {...item, cleanDescription: event.target.value} : item))} />
+                    <select aria-label="Categoria" className="mt-1 w-full rounded-md border bg-background p-1" value={row.categoryId || ""} disabled={busy} onChange={e => setRows(current => (current || []).map(item => item.learningKey === row.learningKey && item.type === row.type ? {...item, categoryId: e.target.value || null, categorySource: "manual"} : item))}>
+                      <option value="">Sem categoria</option>
+                      {categories.filter(c => c.type === row.type).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
                     <span className="block text-muted-foreground">
                       {dateLabel(row.date)} · {categoryName(row.categoryId)}
                       {row.duplicate ? ` · ${row.duplicateReason}` : ""}
                       {row.isCardBillPayment ? " · pagamento de fatura, não duplica" : ""}
+                      {row.movementHint ? " · " + row.movementHint : ""}
+                      {row.installment ? " · parcela " + row.installment.number + "/" + row.installment.total : ""}
                     </span>
                   </span>
                   <span
@@ -404,7 +507,7 @@ export function StatementImportDialog({
                     {row.type === "receita" ? "+" : "-"}
                     {money(row.amountCents)}
                   </span>
-                </label>
+                </div>
               ))}
               {rows.length > visibleRows.length ? (
                 <Button
@@ -431,7 +534,7 @@ export function StatementImportDialog({
               <Button
                 type="button"
                 className="h-14 flex-1 rounded-2xl text-base"
-                disabled={busy || !totals || totals.count === 0}
+                disabled={busy || !totals || totals.count === 0 || Boolean(documentInfo?.warnings.length && !acknowledged)}
                 onClick={() => void confirmImport()}
               >
                 {busy

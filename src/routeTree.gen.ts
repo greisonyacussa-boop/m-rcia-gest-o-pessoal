@@ -101,6 +101,7 @@ import { Route as ApiPublicBrandAssetRouteImport } from './routes/api/public/bra
 import { Route as ApiPublicGoogleCallbackRouteImport } from './routes/api/public/google-callback'
 import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe-webhook'
 import { Route as ApiPublicSupportWhatsappWebhookRouteImport } from './routes/api/public/support-whatsapp-webhook'
+import { Route as ApiPublicTelegramWebhookRouteImport } from './routes/api/public/telegram-webhook'
 import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp-webhook'
 import { Route as AppOrdensOrderIdRouteImport } from './routes/app/ordens.$orderId'
 import { Route as ApiPublicBillingWebhookRouteImport } from './routes/api/public/billing/webhook'
@@ -567,6 +568,12 @@ const ApiPublicSupportWhatsappWebhookRoute =
     path: '/api/public/support-whatsapp-webhook',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicTelegramWebhookRoute =
+  ApiPublicTelegramWebhookRouteImport.update({
+    id: '/api/public/telegram-webhook',
+    path: '/api/public/telegram-webhook',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicWhatsappWebhookRoute =
   ApiPublicWhatsappWebhookRouteImport.update({
     id: '/api/public/whatsapp-webhook',
@@ -677,6 +684,7 @@ export interface FileRoutesByFullPath {
   '/api/public/google-callback': typeof ApiPublicGoogleCallbackRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
   '/api/public/support-whatsapp-webhook': typeof ApiPublicSupportWhatsappWebhookRoute
+  '/api/public/telegram-webhook': typeof ApiPublicTelegramWebhookRoute
   '/api/public/whatsapp-webhook': typeof ApiPublicWhatsappWebhookRoute
   '/app/ordens/$orderId': typeof AppOrdensOrderIdRoute
   '/api/public/billing/webhook': typeof ApiPublicBillingWebhookRoute
@@ -771,6 +779,7 @@ export interface FileRoutesByTo {
   '/api/public/google-callback': typeof ApiPublicGoogleCallbackRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
   '/api/public/support-whatsapp-webhook': typeof ApiPublicSupportWhatsappWebhookRoute
+  '/api/public/telegram-webhook': typeof ApiPublicTelegramWebhookRoute
   '/api/public/whatsapp-webhook': typeof ApiPublicWhatsappWebhookRoute
   '/app/ordens/$orderId': typeof AppOrdensOrderIdRoute
   '/api/public/billing/webhook': typeof ApiPublicBillingWebhookRoute
@@ -869,6 +878,7 @@ export interface FileRoutesById {
   '/api/public/google-callback': typeof ApiPublicGoogleCallbackRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
   '/api/public/support-whatsapp-webhook': typeof ApiPublicSupportWhatsappWebhookRoute
+  '/api/public/telegram-webhook': typeof ApiPublicTelegramWebhookRoute
   '/api/public/whatsapp-webhook': typeof ApiPublicWhatsappWebhookRoute
   '/app/ordens/$orderId': typeof AppOrdensOrderIdRoute
   '/api/public/billing/webhook': typeof ApiPublicBillingWebhookRoute
@@ -968,6 +978,7 @@ export interface FileRouteTypes {
     | '/api/public/google-callback'
     | '/api/public/stripe-webhook'
     | '/api/public/support-whatsapp-webhook'
+    | '/api/public/telegram-webhook'
     | '/api/public/whatsapp-webhook'
     | '/app/ordens/$orderId'
     | '/api/public/billing/webhook'
@@ -1062,6 +1073,7 @@ export interface FileRouteTypes {
     | '/api/public/google-callback'
     | '/api/public/stripe-webhook'
     | '/api/public/support-whatsapp-webhook'
+    | '/api/public/telegram-webhook'
     | '/api/public/whatsapp-webhook'
     | '/app/ordens/$orderId'
     | '/api/public/billing/webhook'
@@ -1159,6 +1171,7 @@ export interface FileRouteTypes {
     | '/api/public/google-callback'
     | '/api/public/stripe-webhook'
     | '/api/public/support-whatsapp-webhook'
+    | '/api/public/telegram-webhook'
     | '/api/public/whatsapp-webhook'
     | '/app/ordens/$orderId'
     | '/api/public/billing/webhook'
@@ -1184,6 +1197,7 @@ export interface RootRouteChildren {
   ApiPublicGoogleCallbackRoute: typeof ApiPublicGoogleCallbackRoute
   ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
   ApiPublicSupportWhatsappWebhookRoute: typeof ApiPublicSupportWhatsappWebhookRoute
+  ApiPublicTelegramWebhookRoute: typeof ApiPublicTelegramWebhookRoute
   ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
   ApiPublicBillingWebhookRoute: typeof ApiPublicBillingWebhookRoute
 }
@@ -1834,6 +1848,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicSupportWhatsappWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/telegram-webhook': {
+      id: '/api/public/telegram-webhook'
+      path: '/api/public/telegram-webhook'
+      fullPath: '/api/public/telegram-webhook'
+      preLoaderRoute: typeof ApiPublicTelegramWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/whatsapp-webhook': {
       id: '/api/public/whatsapp-webhook'
       path: '/api/public/whatsapp-webhook'
@@ -2061,6 +2082,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicGoogleCallbackRoute: ApiPublicGoogleCallbackRoute,
   ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
   ApiPublicSupportWhatsappWebhookRoute: ApiPublicSupportWhatsappWebhookRoute,
+  ApiPublicTelegramWebhookRoute: ApiPublicTelegramWebhookRoute,
   ApiPublicWhatsappWebhookRoute: ApiPublicWhatsappWebhookRoute,
   ApiPublicBillingWebhookRoute: ApiPublicBillingWebhookRoute,
 }

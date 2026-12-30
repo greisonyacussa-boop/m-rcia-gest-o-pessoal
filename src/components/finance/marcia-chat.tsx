@@ -66,6 +66,7 @@ export function MarciaChat({
   placeholder,
   emptyState,
   composeText,
+  onStatementFile,
 }: {
   controller: MarciaChatController;
   assistantName: string;
@@ -75,6 +76,7 @@ export function MarciaChat({
   emptyState?: ReactNode;
   /** Ajusta a mensagem antes de enviar (ex.: incluir a data escolhida no calendário). */
   composeText?: (text: string) => string;
+  onStatementFile?: (file: File) => void;
 }) {
   const { messages, phase, pending, historyLoading } = controller;
   const [input, setInput] = useState("");
@@ -112,6 +114,7 @@ export function MarciaChat({
 
   async function pickFile(file?: File | null) {
     if (!file) return;
+    if (onStatementFile && (/\.(pdf|csv|ofx)$/i.test(file.name) || file.type === "application/pdf")) { onStatementFile(file); return; }
     try {
       setAttachment(await readAttachment(file));
     } catch (error: any) {
@@ -378,7 +381,7 @@ export function MarciaChat({
           <input
             ref={fileRef}
             type="file"
-            accept={ACCEPTED_ATTACHMENTS}
+            accept={onStatementFile ? ACCEPTED_ATTACHMENTS + ",.pdf,.csv,.ofx" : ACCEPTED_ATTACHMENTS}
             className="hidden"
             data-testid="chat-file-input"
             onChange={(event) => {
