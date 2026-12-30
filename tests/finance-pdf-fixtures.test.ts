@@ -5,7 +5,7 @@ import { parseStatementPdfText } from "../src/lib/finance-statement-pdf";
 import { buildStatementReview } from "../src/lib/finance-statement-import";
 async function extract(name: string, password?: string) {
   const data = new Uint8Array(await readFile(new URL("./fixtures/" + name, import.meta.url)));
-  const task = getDocument({ data, password, isEvalSupported: false });
+  const task = getDocument({ data, password });
   try {
     const doc = await task.promise;
     const items = (await (await doc.getPage(1)).getTextContent()).items;
@@ -22,4 +22,10 @@ test("PDF fictício normal e protegido têm as mesmas movimentações", async ()
 test("senha incorreta ou ausente não produz lançamentos", async () => {
   await expect(extract("extrato-ficticio-protegido.pdf", "errada")).rejects.toMatchObject({name:"PasswordException"});
   await expect(extract("extrato-ficticio-protegido.pdf")).rejects.toMatchObject({name:"PasswordException"});
+});
+
+test("AES-256 revisão 5 aceita senha com caracteres não ASCII", async () => {
+  const plain = await extract("extrato-ficticio.pdf");
+  expect(await extract("extrato-ficticio-aes-r5.pdf", "áéíóú123")).toBe(plain);
+  await expect(extract("extrato-ficticio-aes-r5.pdf", "errada")).rejects.toMatchObject({name:"PasswordException"});
 });

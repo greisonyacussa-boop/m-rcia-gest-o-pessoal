@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, CreditCard, Landmark, Plus, Upload } from "lucide-react";
+import { Check, CreditCard, Eye, EyeOff, Landmark, Plus, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -85,6 +85,7 @@ export function StatementImportDialog({
   const [lockedFile, setLockedFile] = useState<File | null>(null);
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [documentInfo, setDocumentInfo] = useState<{ bank: string | null; cardLast4: string | null; warnings: string[]; opening: number | null; closing: number | null } | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -125,6 +126,7 @@ export function StatementImportDialog({
     setUndoId(null);
     setLockedFile(null);
     setPassword("");
+    setShowPassword(false);
     setPasswordError("");
     setDocumentInfo(null);
     setAcknowledged(false);
@@ -141,6 +143,7 @@ export function StatementImportDialog({
       const source = isPdf ? await readFinancePdf(file, suppliedPassword) : await file.text();
       setLockedFile(null);
       setPassword("");
+      setShowPassword(false);
       setPasswordError("");
       const detected = detectStatementDocument(source);
       const chosenKind = detected.kind || kind;
@@ -173,7 +176,8 @@ export function StatementImportDialog({
       if (error?.name === "PasswordException") {
         setLockedFile(file);
         setPassword("");
-        setPasswordError(suppliedPassword ? "Senha incorreta. Tente novamente." : "");
+        setShowPassword(false);
+        setPasswordError(suppliedPassword ? "O leitor não conseguiu desbloquear o PDF. Confira a senha no leitor do seu banco e tente novamente, sem espaços extras." : "");
       } else toast.error(error?.message || "Não consegui ler esse extrato.");
     } finally {
       setBusy(false);
@@ -312,9 +316,12 @@ export function StatementImportDialog({
               <div className="space-y-2 rounded-xl border p-3">
                 <p className="font-medium">PDF protegido por senha</p>
                 <p className="text-sm text-muted-foreground">A senha fica no seu dispositivo e não é enviada à IA.</p>
-                <Input type="password" autoComplete="off" placeholder="Senha do PDF" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <div className="relative">
+                  <Input type={showPassword ? "text" : "password"} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Senha do PDF" aria-label="Senha do PDF" className="pr-12" value={password} disabled={busy} onChange={(e) => { setPassword(e.target.value); setPasswordError(""); }} onKeyDown={(e) => { if (e.key === "Enter" && password && !busy) { e.preventDefault(); const value = password; setPassword(""); setShowPassword(false); void handleFile(lockedFile, value); } }} />
+                  <Button type="button" variant="ghost" size="icon" className="absolute right-0 top-1/2 -translate-y-1/2" aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"} disabled={busy} onClick={() => setShowPassword(current => !current)}>{showPassword ? <EyeOff /> : <Eye />}</Button>
+                </div>
                 {passwordError && <p role="alert" className="text-sm text-destructive">{passwordError}</p>}
-                <Button disabled={busy || !password} onClick={() => { const value = password; setPassword(""); void handleFile(lockedFile, value); }}>Desbloquear e analisar</Button>
+                <Button disabled={busy || !password} onClick={() => { const value = password; setPassword(""); setShowPassword(false); void handleFile(lockedFile, value); }}>Desbloquear e analisar</Button>
               </div>
             )}
             <input

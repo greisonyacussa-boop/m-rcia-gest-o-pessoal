@@ -1,9 +1,9 @@
 /** Browser only. Neither the password nor PDF bytes are sent to a server or model. */
 export async function readFinancePdf(file: File, password?: string): Promise<string> {
-  const pdfjs = await import("pdfjs-dist");
-  const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const worker = await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url");
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), password, isEvalSupported: false });
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), password });
   try {
     const doc = await task.promise;
     if (doc.numPages > 100) throw new Error("Divida o documento em arquivos de até 100 páginas.");
