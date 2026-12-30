@@ -50,6 +50,10 @@ export type StatementRow = {
   learningKey: string;
   movementHint?: string;
   installment?: { number: number; total: number };
+  invoiceDate?: string | null;
+  purchaseDate?: string | null;
+  sourceCardLast4?: string | null;
+  cardExclusion?: "refund" | "refunded-purchase" | null;
 };
 
 export type ExistingFinanceEntry = {
@@ -64,6 +68,8 @@ export type ExistingFinanceEntry = {
   kind?: StatementKind | null;
   status?: string | null;
   originalDescription?: string | null;
+  transactionDate?: string | null;
+  sourceCardLast4?: string | null;
 };
 
 function fold(value: string) {
@@ -163,11 +169,19 @@ function detectPaymentMethod(raw: string, kind: StatementKind): string | null {
 const CARD_BILL_PAYMENT =
   /\b(pgto|pagamento|pag)\b.*\b(fat|fatura)\b.*\b(cartao|c6|credito)?\b|\bfatura\s+(do\s+)?cartao\b/;
 
+export function isStatementCardPayment(description: string) {
+  const text = fold(description).trim();
+  return CARD_BILL_PAYMENT.test(text) || /^(?:(?:pagamento|pgto)\s+(?:recebido|efetuado|realizado|confirmado)|inclusao de pagamento)$/.test(text);
+}
+
 type RawRow = {
   date: string;
   description: string;
   signedCents: number;
   bankId: string | null;
+  invoiceDate?: string | null;
+  purchaseDate?: string | null;
+  sourceCardLast4?: string | null;
 };
 
 function parseOfx(text: string): RawRow[] {
@@ -231,6 +245,9 @@ function parseCsv(text: string): RawRow[] {
   const amountCol = headerIndex([/\bvalor\b/, /amount/, /\btotal\b/]);
   const creditCol = headerIndex([/credito/, /entrada/]);
   const debitCol = headerIndex([/debito/, /saida/]);
+  const invoiceCol = header.indexOf("vencimentofatura");
+  const purchaseCol = header.indexOf("datacompra");
+  const cardCol = header.indexOf("finalcartao");
   const hasHeader = dateCol >= 0 || descCol >= 0 || amountCol >= 0;
   const body = hasHeader ? table.slice(1) : table;
 
@@ -268,7 +285,11 @@ function parseCsv(text: string): RawRow[] {
     if (!date || signedCents === null || !description) continue;
     // Linha de saldo não é lançamento.
     if (/^\s*saldo\b/i.test(fold(description))) continue;
-    rows.push({ date, description, signedCents, bankId: null });
+    rows.push({ date, description, signedCents, bankId: null,
+      invoiceDate: invoiceCol >= 0 ? parseStatementDate(cells[invoiceCol] || "") : null,
+      purchaseDate: purchaseCol >= 0 ? parseStatementDate(cells[purchaseCol] || "") : null,
+      sourceCardLast4: cardCol >= 0 && /^\d{4}$/.test(cells[cardCol] || "") ? cells[cardCol] : null,
+    });
   }
   return rows;
 }
@@ -281,19 +302,51 @@ export function statementImportKey(kind: StatementKind, row: {
   cleanDescription: string;
   description?: string;
   bankId?: string | null;
+  invoiceDate?: string | null;
+  purchaseDate?: string | null;
+  sourceCardLast4?: string | null;
 }): string {
+  if (kind === "cartao" && row.invoiceDate) {
+    const desc = row.description || row.cleanDescription;
+    const parcel = desc.match(/\b(\d{1,2})\s*\/\s*(\d{1,2})\b/);
+    return `extrato:cartao:fatura:${row.invoiceDate}:${row.sourceCardLast4 || "sem-final"}:${row.purchaseDate || row.date}:${row.type}:${row.amountCents}:${statementMerchantKey(desc)}:${parcel ? parcel[1] + "/" + parcel[2] : ""}`;
+  }
   if (row.bankId) return `extrato:${kind}:banco:${row.bankId}`;
   return `extrato:${kind}:${row.date}:${row.type}:${row.amountCents}:${financeCategoryLearningKey(row.description ? cleanStatementDescription(row.description) : row.cleanDescription)}`;
 }
 
 /** Normalize statement prefixes for matching, without changing historical import keys. */
 export function statementMerchantKey(value: string): string {
-  return financeCategoryLearningKey(fold(cleanStatementDescription(value))
+  return financeCategoryLearningKey(fold(cleanStatementDescription(value.replace(/\s*[-–—]?\s*\bparcela(?:\s*\d{1,2}\s*\/\s*\d{1,2})?\b/gi, "")))
     .replace(/^(?:(?:entrada|saida|pix|enviado|recebido|enviada|recebida|para|transferencia|compra|pagamento|cartao|debito|credito)\b[\s:–—-]*)+/,"")
     .replace(/\b(ltda|eireli|me|epp|s a|sa)\b/g, " "));
 }
 
-type ReconcileRow = Pick<StatementRow, "date" | "amountCents" | "type" | "description" | "cleanDescription" | "bankId"> & { isCardBillPayment?: boolean };
+type ReconcileRow = Pick<StatementRow, "date" | "amountCents" | "type" | "description" | "cleanDescription" | "bankId"> & {
+  isCardBillPayment?: boolean; invoiceDate?: string | null; purchaseDate?: string | null; sourceCardLast4?: string | null;
+};
+
+/** Card credits are not bank income. An exact same-card, same-date, full refund
+ * cancels just one unambiguous purchase in this invoice, without editing the user's history.
+ * Partial/unmatched credits remain visible for manual reconciliation. */
+export function cardStatementExclusions(rows: readonly ReconcileRow[], kind: StatementKind): Array<StatementRow["cardExclusion"]> {
+  const exclusions: Array<StatementRow["cardExclusion"]> = rows.map(() => null);
+  if (kind !== "cartao") return exclusions;
+  for (const [i, row] of rows.entries()) {
+    if (row.type !== "receita" || row.isCardBillPayment || isStatementCardPayment(row.description)) continue;
+    exclusions[i] = "refund";
+    if (!row.invoiceDate || !row.sourceCardLast4 || !/\bestorno\b/i.test(fold(row.description))) continue;
+    const refundMerchant = statementMerchantKey(row.description.replace(/\s*[-–—]?\s*\bestorno\b\s*/gi, " ").trim());
+    const equalScope = (other: ReconcileRow) => other.invoiceDate === row.invoiceDate && other.date === row.date &&
+      other.sourceCardLast4 === row.sourceCardLast4 && other.amountCents === row.amountCents;
+    const candidates = rows.map((other,j) => ({other,j})).filter(({other}) => other.type === "despesa" &&
+      equalScope(other) && !isStatementCardPayment(other.description) && statementMerchantKey(other.description) === refundMerchant);
+    const credits = rows.filter(other => other.type === "receita" && equalScope(other) &&
+      /\bestorno\b/i.test(fold(other.description)) && statementMerchantKey(other.description.replace(/\s*[-–—]?\s*\bestorno\b\s*/gi, " ").trim()) === refundMerchant);
+    if (refundMerchant && candidates.length === 1 && credits.length === 1) exclusions[candidates[0].j] = "refunded-purchase";
+  }
+  return exclusions;
+}
 type Match = Pick<StatementRow, "duplicate" | "duplicateReason" | "duplicateKind" | "matchedEntryId" | "matchedDescription" | "matchedDate">;
 
 /** Bound a PostgREST GET filter by encoded size, including long merchant names. */
@@ -340,7 +393,11 @@ export function reconcileStatementRows(rows: readonly ReconcileRow[], existing: 
     if (hit >= 0) mark(i, hit, "imported", "Já importado anteriormente");
   });
   const sameTransaction = (row: ReconcileRow, entry: ExistingFinanceEntry) =>
-    (entry.date === row.date || (kind === "conta" && entry.paidDate === row.date)) &&
+    (entry.date === row.date || (kind === "conta" && entry.paidDate === row.date) ||
+      (kind === "cartao" && !!row.invoiceDate && (entry.transactionDate === row.date || (!entry.importKey?.startsWith("extrato:cartao:fatura:") && entry.date === row.invoiceDate)))) &&
+    (!row.sourceCardLast4 || !entry.sourceCardLast4 || entry.sourceCardLast4 === row.sourceCardLast4) &&
+    // An identical amount/date in another billed month is not this installment.
+    (!row.invoiceDate || !entry.importKey?.startsWith("extrato:cartao:fatura:") || (entry.date === row.invoiceDate && entry.transactionDate === row.date)) &&
     entry.amountCents === row.amountCents && entry.type === row.type;
   // Exact merchant match first, across the entire file, before ambiguous amounts.
   rows.forEach((row, i) => {
@@ -378,11 +435,11 @@ export function buildStatementReview(input: {
   const reviewed: StatementRow[] = rawRows.map((raw, index) => {
     const type = raw.signedCents < 0 ? "despesa" : "receita";
     const amountCents = Math.abs(raw.signedCents);
-    const cleanDescription = cleanStatementDescription(raw.description);
+    const cleanDescription = cleanStatementDescription(raw.invoiceDate ? raw.description.replace(/\s*[-–—]?\s*\bparcela\s*\d{1,2}\s*\/\s*\d{1,2}\b/i, "") : raw.description);
     const folded = fold(raw.description);
     const isCardBillPayment =
       (CARD_BILL_PAYMENT.test(folded) && (input.kind === "cartao" || type === "despesa")) ||
-      (input.kind === "cartao" && /^(?:pagamento|pgto)\s+(?:recebido|efetuado|realizado|confirmado)$/.test(folded.trim()));
+      (input.kind === "cartao" && isStatementCardPayment(raw.description));
     const isPixReceived =
       input.kind === "conta" && type === "receita" && /\bpix\b/.test(folded);
     const learningKey = statementMerchantKey(cleanDescription) || financeCategoryLearningKey(cleanDescription);
@@ -441,10 +498,14 @@ export function buildStatementReview(input: {
       learningKey,
       movementHint,
       installment,
+      invoiceDate: input.kind === "cartao" ? raw.invoiceDate || null : null,
+      purchaseDate: input.kind === "cartao" ? raw.purchaseDate || null : null,
+      sourceCardLast4: input.kind === "cartao" ? raw.sourceCardLast4 || null : null,
     };
   });
   const matches = reconcileStatementRows(reviewed, existing, input.kind, input.accountId);
-  return reviewed.map((row, i) => ({ ...row, ...matches[i], selected: !matches[i].duplicate && !row.isCardBillPayment }));
+  const exclusions = cardStatementExclusions(reviewed, input.kind);
+  return reviewed.map((row, i) => ({ ...row, ...matches[i], cardExclusion: exclusions[i], selected: !matches[i].duplicate && !row.isCardBillPayment && !exclusions[i] }));
 }
 
 /**
@@ -500,7 +561,7 @@ export function applyStatementCategoryAnswer(
 }
 
 export function statementSelectedTotals(rows: StatementRow[]) {
-  const selected = rows.filter((row) => row.selected && !row.isCardBillPayment);
+  const selected = rows.filter((row) => row.selected && !row.isCardBillPayment && !row.cardExclusion);
   return {
     count: selected.length,
     incomeCents: selected

@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { financeCardTransactionMetadata } from "./finance-balance";
 import { buildLearnedFinanceCategories } from "./finance-local-parse";
 import { isIsoDate } from "./finance-period";
-import { cleanStatementDescription, statementImportKey, statementImportKeyBatches, reconcileStatementRows, type ExistingFinanceEntry, type StatementKind } from "./finance-statement-import";
+import { cardStatementExclusions, isStatementCardPayment, cleanStatementDescription, statementImportKey, statementImportKeyBatches, reconcileStatementRows, type ExistingFinanceEntry, type StatementKind } from "./finance-statement-import";
 
 /**
  * Importação de extrato OFX/CSV: prepara a revisão (categorias,
@@ -22,7 +22,7 @@ async function authorize(context: any, companyId: string) {
   await assertCompanyOperational(companyId, { superAdminBypass: access.isSuperAdmin });
 }
 
-const EXISTING_COLUMNS = "id,descricao,tipo,valor_cents,competencia,pago_em,conta_id,forma_pagamento,status,metadata";
+const EXISTING_COLUMNS = "id,descricao,tipo,valor_cents,competencia,ocorrido_em,pago_em,conta_id,forma_pagamento,status,metadata";
 function existingEntry(row: any): ExistingFinanceEntry {
   const importKind = row.metadata?.import_kind;
   const kind = importKind === "conta" || importKind === "cartao" ? importKind :
@@ -32,6 +32,8 @@ function existingEntry(row: any): ExistingFinanceEntry {
     amountCents: Number(row.valor_cents || 0), type: row.tipo, description: row.descricao,
     originalDescription: row.metadata?.merchant_original || null, importKey: row.metadata?.import_key || null,
     accountId: row.conta_id, kind, status: row.status,
+    transactionDate: row.metadata?.statement_transaction_date || (row.ocorrido_em ? String(row.ocorrido_em).slice(0,10) : null),
+    sourceCardLast4: row.metadata?.statement_card_last4 || null,
   };
 }
 async function readExistingStatementRows(db: any, companyId: string, from: string, to: string) {
@@ -135,6 +137,9 @@ type ImportRowInput = {
   bankId?: string | null;
   isCardBillPayment?: boolean;
   installment?: { number: number; total: number };
+  invoiceDate?: string | null;
+  purchaseDate?: string | null;
+  sourceCardLast4?: string | null;
   reviewedDuplicateId?: string | null;
   selected?: boolean;
 };
@@ -157,6 +162,9 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
       if (rows.length === 0 || !rows.some(row => row.selected !== false)) throw new Error("Nenhuma linha selecionada para importar.");
       for (const row of rows) {
         if (!isIsoDate(String(row?.date || ""))) throw new Error("Linha com data inválida.");
+        if (row.invoiceDate != null && (input.kind !== "cartao" || !isIsoDate(row.invoiceDate) || row.date > row.invoiceDate)) throw new Error("Vencimento de fatura inválido.");
+        if (row.purchaseDate != null && (input.kind !== "cartao" || !isIsoDate(row.purchaseDate) || row.purchaseDate > row.date)) throw new Error("Data da compra inválida.");
+        if (row.sourceCardLast4 != null && (input.kind !== "cartao" || !/^\d{4}$/.test(row.sourceCardLast4))) throw new Error("Final do cartão inválido.");
         if (!Number.isSafeInteger(row?.amountCents) || row.amountCents <= 0)
           throw new Error("Linha com valor inválido.");
         if (row.type !== "receita" && row.type !== "despesa")
@@ -210,7 +218,7 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
 
     // Reimportar o mesmo arquivo não duplica: chave em metadata.
     const keys = data.rows.map((row) => statementImportKey(data.kind, row));
-    const dates = data.rows.map(row => row.date).sort();
+    const dates = data.rows.flatMap(row => row.invoiceDate ? [row.date, row.invoiceDate] : [row.date]).sort();
     const existing = await readExistingStatementRows(db, data.companyId, dates[0], dates[dates.length - 1]);
     const byId = new Map(existing.map(entry => [entry.id, entry]));
     // PostgREST uses a GET URL for .in(). Hundreds of long keys can exceed
@@ -223,6 +231,7 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
       for (const row of already || []) byId.set(row.id, existingEntry(row));
     }
     const matches = reconcileStatementRows(data.rows.map(row => ({...row, bankId: row.bankId || null})), [...byId.values()], data.kind, data.accountId);
+    const exclusions = cardStatementExclusions(data.rows.map(row => ({ ...row, bankId: row.bankId || null })), data.kind);
     const batchId = crypto.randomUUID();
     let skippedDuplicates = 0;
     let skippedCardBillPayments = 0;
@@ -230,10 +239,12 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
     const inserts = data.rows.flatMap((row, index) => {
       const importKey = keys[index];
       if (row.selected === false) return [];
-      if (row.isCardBillPayment) {
+      if (row.isCardBillPayment || (data.kind === "cartao" && isStatementCardPayment(row.description))) {
         skippedCardBillPayments += 1;
         return [];
       }
+      // Card credits are not deposits. A full same-invoice refund cancels its matched purchase.
+      if (exclusions[index] || (data.kind === "cartao" && row.type === "receita")) return [];
       const match = matches[index];
       if (match.duplicate && (match.duplicateKind === "imported" || match.duplicateKind === "file" ||
         !match.matchedEntryId || row.reviewedDuplicateId !== match.matchedEntryId)) {
@@ -261,14 +272,20 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
             bank_id: row.bankId || null,
             import_batch: batchId,
             merchant_original: cleanStatementDescription(row.description),
+            ...(isCard && row.invoiceDate ? {
+              statement_invoice_date: row.invoiceDate,
+              statement_purchase_date: row.purchaseDate || row.date,
+              statement_transaction_date: row.date,
+              statement_card_last4: row.sourceCardLast4 || null,
+            } : {}),
           }),
           parcela_numero: isCard && Number.isInteger(row.installment?.number) && Number.isInteger(row.installment?.total) && row.installment!.number > 0 && row.installment!.total >= row.installment!.number && row.installment!.total <= 99 ? row.installment!.number : null,
           parcela_total: isCard && Number.isInteger(row.installment?.number) && Number.isInteger(row.installment?.total) && row.installment!.number > 0 && row.installment!.total >= row.installment!.number && row.installment!.total <= 99 ? row.installment!.total : null,
           status: "pago",
-          vencimento: row.date,
+          vencimento: isCard && row.invoiceDate ? row.invoiceDate : row.date,
           // Cartão fora do saldo até a quitação, como o modelo atual.
           pago_em: isCard && row.type === "despesa" ? null : row.date,
-          competencia: row.date,
+          competencia: isCard && row.invoiceDate ? row.invoiceDate : row.date,
           ocorrido_em: `${row.date}T12:00:00.000Z`,
           fonte: "manual",
           original_input: row.description.slice(0, 1000),

@@ -61,7 +61,7 @@ const INCOME_VERB =
 // óbvios e não podem virar pergunta.
 const CATEGORY_HINTS: Array<[RegExp, string[]]> = [
   [
-    /\b(supermercado|mercado|atacadao|atacadista|hortifruti|feira|acougue|padaria|mercearia|quitanda|sacolao)\b/,
+    /\b(supermercados?|mercados?|atacadao|atacadista|hortifruti|feira|acougue|padaria|mercearia|quitanda|sacolao)\b/,
     ["mercado", "alimentacao"],
   ],
   [
@@ -69,7 +69,7 @@ const CATEGORY_HINTS: Array<[RegExp, string[]]> = [
     ["alimentacao", "restaurante"],
   ],
   [
-    /\b(drogaria|farmacia|remedio|medicamento)\b/,
+    /\b(drogarias?|farmacias?|farma|remedio|medicamento)\b/,
     ["farmacia", "saude"],
   ],
   [

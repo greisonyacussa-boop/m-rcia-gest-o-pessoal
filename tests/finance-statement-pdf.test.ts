@@ -47,3 +47,32 @@ test("pagamento recebido na fatura não vira nova compra nem receita", () => {
  expect(rows[0].selected).toBe(false);
  expect(rows[1].selected).toBe(true);
 });
+
+test("C6: virada do ano, valores iguais em cartões diferentes, e crédito sem par não é renda", () => {
+ const source = "C6BANK\nVencimento: 05 de Janeiro\nValor da fatura: R$ 40,00\nTransações do cartão principal\ntransações feitas até 29/12/26\nC6 Black Final 1111\n☐ 20 dez LOJA A 20,00\nC6 Black Final 2222\n20 dez LOJA A 20,00\n21 dez LOJA B - Estorno 5,00";
+ const document = parseStatementPdfText(source,"cartao","fatura_2027-01-05.pdf");
+ expect(document.invoiceDate).toBe("2027-01-05");
+ const rows = buildStatementReview({text:document.text,kind:"cartao",categories:[]});
+ expect(rows.map(r=>r.date)).toEqual(["2026-12-20","2026-12-20","2026-12-21"]);
+ expect(rows.map(r=>r.selected)).toEqual([true,true,false]);
+ expect(rows[2].cardExclusion).toBe("refund");
+});
+test("C6: nome do arquivo divergente do vencimento não libera compras", () => {
+ const source="C6BANK\nVencimento: 25 de Dezembro\nValor da fatura: R$ 40,00\nTransações do cartão principal\ntransações feitas até 18/12/26\n01 dez LOJA 40,00";
+ const document=parseStatementPdfText(source,"cartao","fatura_2027-01-25.pdf");
+ expect(document.invoiceDate).toBeNull();
+ expect(buildStatementReview({text:document.text,kind:"cartao",categories:[]})).toHaveLength(0);
+});
+test("C6: não reutiliza parcela de uma fatura anterior", () => {
+ const source="C6BANK\nVencimento: 25 de Dezembro\nValor da fatura: R$ 40,00\nTransações do cartão principal\ntransações feitas até 18/12/26\nC6 Black Final 1111\n18 jun LOJA - Parcela 6/10 40,00";
+ const document=parseStatementPdfText(source,"cartao","fatura_2026-12-25.pdf");
+ const rows=buildStatementReview({text:document.text,kind:"cartao",categories:[],existing:[{date:"2026-11-25",transactionDate:"2026-10-18",sourceCardLast4:"1111",type:"despesa",amountCents:4000,description:"Loja",importKey:"extrato:cartao:fatura:2026-11-25:1111:2026-06-18:despesa:4000:loja:5/10"}]});
+ expect(rows[0].selected).toBe(true);
+});
+
+test("C6: outra compra de mesmo valor no mesmo mês não é duplicada só pelo vencimento", () => {
+ const source="C6BANK\nVencimento: 25 de Dezembro\nValor da fatura: R$ 40,00\nTransações do cartão principal\ntransações feitas até 18/12/26\nC6 Black Final 1111\n10 dez LOJA 40,00";
+ const document=parseStatementPdfText(source,"cartao","fatura_2026-12-25.pdf");
+ const rows=buildStatementReview({text:document.text,kind:"cartao",categories:[],existing:[{date:"2026-12-25",transactionDate:"2026-12-09",sourceCardLast4:"1111",type:"despesa",amountCents:4000,description:"Loja",importKey:"extrato:cartao:fatura:2026-12-25:1111:2026-12-09:despesa:4000:loja:"}]});
+ expect(rows[0].selected).toBe(true);
+});
