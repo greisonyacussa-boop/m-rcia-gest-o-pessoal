@@ -10,6 +10,8 @@ export type FinanceBalanceEntry = {
   paymentMethod?: string | null;
   cardSettlement?: FinanceCardSettlement;
   paidAt?: string | null;
+  /** Saída da conta que pagou a fatura (extrato/manual), não compra nova. */
+  isCardBillPayment?: boolean;
 };
 
 export type FinanceBalancePeriod = {
@@ -20,6 +22,7 @@ export type FinanceBalancePeriod = {
 export type FinanceCashSummaryPeriod = "today" | "week" | "month" | "all";
 
 export type FinanceBalanceRow = {
+  descricao?: string | null;
   tipo: "receita" | "despesa";
   status: string;
   valor_cents: number | string | null;
@@ -93,6 +96,11 @@ export function financeBalanceEntryFromRow(row: FinanceBalanceRow): FinanceBalan
     paymentMethod: row.forma_pagamento || null,
     cardSettlement: readFinanceCardSettlement(row.metadata),
     paidAt: row.pago_em || null,
+    isCardBillPayment: isFinanceCardBillPayment({
+      description: row.descricao,
+      paymentMethod: row.forma_pagamento,
+      metadata: row.metadata,
+    }),
   };
 }
 
@@ -131,6 +139,65 @@ export function getFinanceCashDate(entry: FinanceBalanceEntry): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
 }
 
+/**
+ * Reconciliação conta x cartão, sem apagar nem alterar lançamentos:
+ * a saída real do banco é o pagamento da fatura que veio no extrato.
+ * Quando depois o usuário marca o cartão como pago, as compras quitadas
+ * NÃO podem sair do saldo de novo. Cada pagamento de fatura cobre, em
+ * ordem cronológica, compras quitadas com baixa na mesma data ou depois
+ * dele; só a parte não coberta (marcar pago sem extrato) vira saída.
+ * Retorna o valor de caixa efetivo por índice da lista recebida.
+ */
+export function financeEffectiveCashAmounts(
+  entries: readonly FinanceBalanceEntry[],
+): number[] {
+  const effective = entries.map((entry) => cents(entry.amountCents));
+  const billPayments = entries
+    .map((entry, index) => ({ entry, index, date: getFinanceCashDate(entry) }))
+    .filter(
+      ({ entry, date }) =>
+        date != null &&
+        entry.type === "despesa" &&
+        entry.isCardBillPayment &&
+        entry.paymentMethod !== "cartao",
+    )
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.index - b.index);
+  if (!billPayments.length) return effective;
+  const settled = entries
+    .map((entry, index) => ({ entry, index, date: getFinanceCashDate(entry) }))
+    .filter(
+      ({ entry, date }) =>
+        date != null &&
+        entry.type === "despesa" &&
+        entry.paymentMethod === "cartao" &&
+        entry.cardSettlement === "paid",
+    )
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.index - b.index);
+  let billIndex = 0;
+  let billRemaining = billPayments[0] ? cents(billPayments[0].entry.amountCents) : 0;
+  for (const charge of settled) {
+    let uncovered = cents(charge.entry.amountCents);
+    while (uncovered > 0 && billIndex < billPayments.length) {
+      const bill = billPayments[billIndex];
+      // Fatura paga depois da baixa não cobre aquela baixa (pode ser do ciclo seguinte).
+      if (String(bill.date) > String(charge.date)) break;
+      if (billRemaining <= 0) {
+        billIndex += 1;
+        billRemaining =
+          billIndex < billPayments.length
+            ? cents(billPayments[billIndex].entry.amountCents)
+            : 0;
+        continue;
+      }
+      const covered = Math.min(uncovered, billRemaining);
+      uncovered -= covered;
+      billRemaining -= covered;
+    }
+    effective[charge.index] = uncovered;
+  }
+  return effective;
+}
+
 function sum(entries: FinanceBalanceEntry[], predicate: (entry: FinanceBalanceEntry) => boolean) {
   return entries.filter(predicate).reduce((total, entry) => total + cents(entry.amountCents), 0);
 }
@@ -144,12 +211,14 @@ export function calculateFinanceBalance(
   period: FinanceBalancePeriod,
 ): FinanceBalanceTotals {
   const activeEntries = entries.filter((entry) => entry.status !== "cancelado");
+  const effectiveCash = financeEffectiveCashAmounts(activeEntries);
+  const effectiveByEntry = new Map(activeEntries.map((entry, index) => [entry, effectiveCash[index]]));
+  const cashAmount = (entry: FinanceBalanceEntry) =>
+    effectiveByEntry.get(entry) ?? cents(entry.amountCents);
   const openingBalanceCents = activeEntries.reduce((total, entry) => {
     const cashDate = getFinanceCashDate(entry);
     if (!cashDate || cashDate >= period.from) return total;
-    return (
-      total + (entry.type === "receita" ? cents(entry.amountCents) : -cents(entry.amountCents))
-    );
+    return total + (entry.type === "receita" ? cashAmount(entry) : -cashAmount(entry));
   }, 0);
   const periodEntries = activeEntries.filter(
     (entry) => entry.competence >= period.from && entry.competence <= period.to,
@@ -158,8 +227,12 @@ export function calculateFinanceBalance(
     const cashDate = getFinanceCashDate(entry);
     return cashDate != null && cashDate >= period.from && cashDate <= period.to;
   });
-  const receivedCents = sum(cashPeriodEntries, (entry) => entry.type === "receita");
-  const spentCents = sum(cashPeriodEntries, (entry) => entry.type === "despesa");
+  const receivedCents = cashPeriodEntries
+    .filter((entry) => entry.type === "receita")
+    .reduce((total, entry) => total + cashAmount(entry), 0);
+  const spentCents = cashPeriodEntries
+    .filter((entry) => entry.type === "despesa")
+    .reduce((total, entry) => total + cashAmount(entry), 0);
   const cardExpenseCents = sum(
     periodEntries,
     (entry) => entry.type === "despesa" && entry.paymentMethod === "cartao",
