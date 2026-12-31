@@ -29,6 +29,8 @@ export type FinanceCategorySpendingEntry = {
   type: "receita" | "despesa";
   status: string;
   cardSettlement?: FinanceCardSettlement;
+  /** Pagamento de fatura: baixa o cartão, não é despesa nem categoria. */
+  isCardBillPayment?: boolean;
 };
 
 export type FinanceCategorySpendingItem = {
@@ -118,7 +120,7 @@ export function ensureDistinctChartColors<T extends { color: string }>(
 
 /** Verdadeiro quando o lançamento conta no total de gastos por categoria. */
 export function isCountedCategoryExpense(entry: FinanceCategorySpendingEntry): boolean {
-  if (entry.type !== "despesa") return false;
+  if (entry.type !== "despesa" || entry.isCardBillPayment) return false;
   if (entry.status === "cancelado") return false;
   // Compra no cartão ainda não quitada conta pela data da compra, mesmo
   // sem ter reduzido o saldo da conta (a baixa só acontece na quitação).
