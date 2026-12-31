@@ -5,6 +5,7 @@ import { addDays, daysBetween, isIsoDate, sanitizeRange, toIsoDate } from "./fin
 import {
   calculateFinanceBalance,
   financeBalanceEntryFromRow,
+  financeEffectiveCashAmounts,
   financeCardTransactionMetadata,
   getFinanceCashDate,
   isFinanceCardBillPayment,
@@ -278,7 +279,7 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
         db
           .from("fin_lancamento")
           .select(
-            "id,tipo,valor_cents,status,competencia,pago_em,conta_id,forma_pagamento,metadata,created_at",
+            "id,tipo,descricao,valor_cents,status,competencia,pago_em,conta_id,forma_pagamento,metadata,created_at",
           )
           .eq("company_id", data.companyId)
           .eq("status", "pago")
@@ -327,7 +328,7 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
         .order("created_at"),
       loadFinanceRows<any>(({ from: pageFrom, to: pageTo }) =>
       db.from("fin_lancamento")
-        .select("id,tipo,valor_cents,status,competencia,pago_em,vencimento,forma_pagamento,metadata")
+        .select("id,tipo,descricao,valor_cents,status,competencia,pago_em,vencimento,forma_pagamento,metadata")
         .eq("company_id", data.companyId)
         .neq("status", "cancelado")
         .order("id").range(pageFrom, pageTo),
@@ -341,9 +342,12 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
 
     // Projeção independente do filtro mensal, com saldo realizado até hoje.
     const forecastEntries = forecastRows.map(financeBalanceEntryFromRow);
-    const todayBalance = forecastEntries.reduce((sum, entry) => {
+    const forecastCash = financeEffectiveCashAmounts(forecastEntries);
+    const todayBalance = forecastEntries.reduce((sum, entry, index) => {
       const date = getFinanceCashDate(entry);
-      return date && date <= todayIso ? sum + (entry.type === "receita" ? entry.amountCents : -entry.amountCents) : sum;
+      return date && date <= todayIso
+        ? sum + (entry.type === "receita" ? forecastCash[index] : -forecastCash[index])
+        : sum;
     }, 0);
     // A fonte de verdade da quitação é card_settlement, não o status da compra.
     // Não somar fin_fatura aos lançamentos: pode representar a mesma dívida.
@@ -442,12 +446,18 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
         entry.cardExpense += cents(row.valor_cents);
         byDay.set(key, entry);
       });
+    const balanceCash = financeEffectiveCashAmounts(
+      balanceEntries.filter((entry) => entry.status !== "cancelado"),
+    );
+    let balanceCashIndex = 0;
     balanceEntries.forEach((entry) => {
+      const effective =
+        entry.status !== "cancelado" ? balanceCash[balanceCashIndex++] : cents(entry.amountCents);
       const date = getFinanceCashDate(entry);
       if (!date || date < from || date > to) return;
       const daily = byDay.get(date) || { income: 0, expense: 0, cardExpense: 0 };
-      if (entry.type === "receita") daily.income += cents(entry.amountCents);
-      else daily.expense += cents(entry.amountCents);
+      if (entry.type === "receita") daily.income += effective;
+      else daily.expense += effective;
       byDay.set(date, daily);
     });
     const cashflow = Array.from({ length: totalDays }, (_, index) => {
