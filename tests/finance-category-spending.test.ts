@@ -306,3 +306,14 @@ describe("fiação: painel real, demo e aba inicial usam a mesma agregação", (
     expect(demo).toContain("buildCategorySpending");
   });
 });
+
+describe("mercado no cartão + pagamento da fatura não duplica", () => {
+  test("compra conta uma vez em Alimentação; fatura fora das categorias", () => {
+    const result = buildCategorySpending([
+      { id: "mercado", date: "2026-12-10", description: "Mercado", categoryId: "alim", categoryName: "Alimentação", categoryColor: null, paymentMethod: "cartao", amountCents: 50000, type: "despesa", status: "pago", cardSettlement: "paid" },
+      { id: "fatura", date: "2026-12-23", description: "Pgto Fat Cartao C6", categoryId: "cartao", categoryName: "Cartão de crédito", categoryColor: null, paymentMethod: "pix", amountCents: 50000, type: "despesa", status: "pago", isCardBillPayment: true },
+    ], { from: "2026-12-01", to: "2026-12-31" });
+    expect(result.totalCents).toBe(50000);
+    expect(result.categories.map((c) => c.name)).toEqual(["Alimentação"]);
+  });
+});

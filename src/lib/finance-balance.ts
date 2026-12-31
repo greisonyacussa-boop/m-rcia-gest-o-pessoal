@@ -51,6 +51,33 @@ export function isFinancePendingStatus(status: string) {
   return status === "pendente" || status === "atrasado";
 }
 
+const foldFinanceText = (value: string) =>
+  value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+/**
+ * Pagamento da fatura é transferência conta -> cartão: baixa a dívida do
+ * cartão e sai do saldo, mas não é despesa nova nem entra em categoria.
+ * A despesa já contou na compra (ex.: mercado no cartão).
+ */
+export function isFinanceCardBillPayment(input: {
+  description?: string | null;
+  categoryName?: string | null;
+  paymentMethod?: string | null;
+  metadata?: unknown;
+}): boolean {
+  if (input.paymentMethod === "cartao") return false;
+  const meta = input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata)
+    ? (input.metadata as Record<string, unknown>) : null;
+  if (meta?.card_bill_payment === true || meta?.kind === "card_bill_payment") return true;
+  const desc = foldFinanceText(String(input.description || ""));
+  const cat = foldFinanceText(String(input.categoryName || ""));
+  if (/\b(pgto|pagamento|pag)\b.*\b(fat|fatura)\b/.test(desc)) return true;
+  if (/\bfatura\s+(do\s+)?(cartao|c6|credito)\b/.test(desc)) return true;
+  if (/^(cartao de credito|fatura do cartao|pagamento de fatura)$/.test(cat) &&
+      /\b(pgto|pagamento|pag|fatura|cartao|c6)\b/.test(desc)) return true;
+  return false;
+}
+
 export function readFinanceCardSettlement(metadata: unknown): FinanceCardSettlement {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
   const state = (metadata as Record<string, unknown>).card_settlement;

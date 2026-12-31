@@ -7,6 +7,7 @@ import {
   financeBalanceEntryFromRow,
   financeCardTransactionMetadata,
   getFinanceCashDate,
+  isFinanceCardBillPayment,
   loadFinanceRows,
   readFinanceCardSettlement,
   type FinanceBalanceEntry,
@@ -402,6 +403,12 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
           type: row.tipo,
           status: row.status,
           cardSettlement: readFinanceCardSettlement(row.metadata),
+          isCardBillPayment: isFinanceCardBillPayment({
+            description: row.descricao,
+            categoryName: category?.nome,
+            paymentMethod: row.forma_pagamento,
+            metadata: row.metadata,
+          }),
         };
       }),
       { from, to },
