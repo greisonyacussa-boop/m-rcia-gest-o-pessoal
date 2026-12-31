@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { loadFinanceRows, readFinanceCardSettlement } from "./finance-balance";
+import { isFinanceCardBillPayment, loadFinanceRows, readFinanceCardSettlement } from "./finance-balance";
+import { isCountedCategoryExpense } from "./finance-category-spending";
 
 export type FinanceCardPaymentResult = {
   paidCount: number;
@@ -144,10 +145,10 @@ export const getFinanceCardLedger = createServerFn({ method: "POST" })
       loadFinanceRows<any>(({ from, to }) =>
         db
           .from("fin_lancamento")
-          .select("id,competencia,created_at,categoria_id,valor_cents")
+          .select("id,descricao,competencia,created_at,categoria_id,valor_cents,forma_pagamento,status,metadata")
           .eq("company_id", data.companyId)
           .eq("tipo", "despesa")
-          .eq("status", "pago")
+          .neq("status", "cancelado")
           .order("competencia", { ascending: false })
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
@@ -166,8 +167,20 @@ export const getFinanceCardLedger = createServerFn({ method: "POST" })
     const allPaymentCategoryMap = new Map<string, FinanceExpenseCategoryTotal>();
     const allPaymentExpenses: FinanceExpenseEntry[] = [];
     for (const row of allPaymentExpenseRows) {
-      const id = row.categoria_id || "uncategorized";
       const category = categoryById.get(row.categoria_id) as any;
+      // Mesma regra da aba Mês: pagamento de fatura não é despesa nova e
+      // compra no cartão pendente conta pela data da compra.
+      if (!isCountedCategoryExpense({
+        id: String(row.id), date: isoDate(row.competencia) || "", description: String(row.descricao || ""),
+        categoryId: row.categoria_id || null, categoryName: category?.nome || null,
+        categoryColor: category?.cor || null, paymentMethod: row.forma_pagamento || null,
+        amountCents: cents(row.valor_cents), type: "despesa", status: String(row.status || ""),
+        cardSettlement: readFinanceCardSettlement(row.metadata),
+        isCardBillPayment: isFinanceCardBillPayment({
+          description: row.descricao, categoryName: category?.nome, paymentMethod: row.forma_pagamento, metadata: row.metadata,
+        }),
+      })) continue;
+      const id = row.categoria_id || "uncategorized";
       const current = allPaymentCategoryMap.get(id) || {
         id,
         name: category?.nome || "Sem categoria",
@@ -234,7 +247,7 @@ export const getFinanceCardLedger = createServerFn({ method: "POST" })
         (total, category) => total + category.amountCents,
         0,
       ),
-      allPaymentExpenseCount: allPaymentExpenseRows.length,
+      allPaymentExpenseCount: allPaymentExpenses.length,
       allPaymentExpenses,
       accounts: (accounts.data || [])
         .filter((account: any) => account.ativo)
