@@ -18,6 +18,7 @@ import type {
 } from "@/lib/finance-card-payment.functions";
 import { formatMoney as financeMoney } from "@/components/finance/finance-states";
 import { FinanceCardPaymentPanel } from "./finance-card-payment-panel";
+import { buildCategoryTotalsForMonth } from "@/lib/finance-category-spending";
 
 const monthLabel = (key: string) =>
   new Date(`${key}-01T12:00:00`).toLocaleDateString("pt-BR", {
@@ -163,13 +164,19 @@ export function FinanceCardOverview({
   paymentPanel?: ReactNode;
 }) {
   const [categoryScope, setCategoryScope] = useState<CategoryScope>("allPayments");
-  const [monthFilter, setMonthFilter] = useState<string>("all");
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const [monthFilter, setMonthFilter] = useState<string>(currentMonth);
   const monthGroups = useMemo(() => buildMonthGroups(data.items), [data.items]);
   // Se a competência escolhida sumir do histórico (ex.: depois de um pagamento),
   // volta sozinho para "Todos os meses" em vez de mostrar a tela vazia.
-  const activeMonthFilter = monthGroups.some((group) => group.month === monthFilter)
+  const availableMonths = Array.from(new Set([
+    currentMonth,
+    ...monthGroups.map((group) => group.month),
+    ...(data.allPaymentExpenses ?? []).map((entry) => entry.date.slice(0, 7)).filter(Boolean),
+  ])).sort((a, b) => b.localeCompare(a));
+  const activeMonthFilter = monthFilter === "all" || availableMonths.includes(monthFilter)
     ? monthFilter
-    : "all";
+    : currentMonth;
   const visibleMonthGroups = useMemo(
     () =>
       activeMonthFilter === "all"
@@ -190,23 +197,10 @@ export function FinanceCardOverview({
         : data.items.filter((item) => (item.date.slice(0, 7) || "sem-data") === activeMonthFilter),
     [data.items, activeMonthFilter],
   );
-  const monthPaymentCategories = useMemo(() => {
-    const totals = new Map<string, CategoryTotal>();
-    for (const entry of data.allPaymentExpenses ?? []) {
-      if ((entry.date.slice(0, 7) || "sem-data") !== activeMonthFilter) continue;
-      const current = totals.get(entry.categoryId) || {
-        id: entry.categoryId,
-        name: entry.categoryName,
-        color: entry.categoryColor,
-        amountCents: 0,
-        count: 0,
-      };
-      current.amountCents += entry.amountCents;
-      current.count += 1;
-      totals.set(entry.categoryId, current);
-    }
-    return Array.from(totals.values()).sort((a, b) => b.amountCents - a.amountCents);
-  }, [data.allPaymentExpenses, activeMonthFilter]);
+  const monthPaymentCategories = useMemo(
+    () => buildCategoryTotalsForMonth(data.allPaymentExpenses ?? [], activeMonthFilter),
+    [data.allPaymentExpenses, activeMonthFilter],
+  );
   const allCategories = useMemo(() => categoryTotals(scopedItems), [scopedItems]);
   const openCategories = useMemo(
     () => categoryTotals(scopedItems.filter((item) => item.settlement === "pending")),
@@ -266,13 +260,10 @@ export function FinanceCardOverview({
               aria-label="Escolher mês da aba Cartão"
               className="h-9 max-w-[240px] rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)]"
             >
-              <option value="all">Todos os meses</option>
-              {monthGroups.map((group) => (
-                <option key={group.month} value={group.month}>
-                  {group.month === "sem-data"
-                    ? "Sem competência"
-                    : monthLabel(group.month)}{" "}
-                  · {financeMoney(group.totalCents)}
+              <option value="all">Todos os meses (histórico)</option>
+              {availableMonths.map((month) => (
+                <option key={month} value={month}>
+                  {month === "sem-data" ? "Sem competência" : monthLabel(month)}
                 </option>
               ))}
             </select>
@@ -373,10 +364,10 @@ export function FinanceCardOverview({
             </span>
             <button
               type="button"
-              onClick={() => setMonthFilter("all")}
+              onClick={() => setMonthFilter(currentMonth)}
               className="ml-auto rounded-lg border border-border px-2.5 py-1 text-[11px] font-bold text-muted-foreground hover:text-foreground"
             >
-              Limpar mês
+              Mês atual
             </button>
           </div>
         ) : null}
@@ -555,12 +546,12 @@ function CategoryDonut({
           </h2>
           <p className="text-[11px] text-muted-foreground">
             {scope === "pending"
-              ? "Compras de cartão ainda não quitadas"
+              ? monthName ? `Cartão em aberto · ${monthName}` : "Cartão em aberto · histórico"
               : scope === "all"
-                ? "Todo o histórico de compras no cartão"
+                ? monthName ? `Só cartão · ${monthName}` : "Só cartão · histórico"
                 : monthName
-                  ? `${allPaymentExpenseCount} despesas pagas no mês, por todos os meios`
-                  : `${allPaymentExpenseCount} despesas realizadas · inclui cartão em aberto`}
+                  ? `${allPaymentExpenseCount} despesas do mês · conta + cartão, sem pagamento de fatura`
+                   : `${allPaymentExpenseCount} despesas do histórico · conta + cartão`}
           </p>
         </div>
         <div className="flex flex-wrap rounded-xl border border-border p-0.5 text-[10px] font-bold">
@@ -617,10 +608,10 @@ function CategoryDonut({
                   {scope === "pending"
                     ? "cartão em aberto"
                     : scope === "all"
-                      ? "cartão histórico"
+                      ? monthName ? "só cartão do mês" : "só cartão · histórico"
                       : monthName
-                        ? "gasto total do mês"
-                        : "todas as formas"}
+                        ? "conta + cartão do mês"
+                        : "conta + cartão · histórico"}
                 </span>
               </div>
             </div>

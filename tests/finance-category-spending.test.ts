@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import {
   buildCategorySpending,
+  buildCategoryTotalsForMonth,
   groupCategorySpendingForChart,
   isCountedCategoryExpense,
   OTHERS_CATEGORY_ID,
@@ -315,5 +316,27 @@ describe("mercado no cartão + pagamento da fatura não duplica", () => {
     ], { from: "2026-12-01", to: "2026-12-31" });
     expect(result.totalCents).toBe(50000);
     expect(result.categories.map((c) => c.name)).toEqual(["Alimentação"]);
+  });
+});
+
+describe("aba Cartão: mês selecionado bate com a aba Mês", () => {
+  test("dezembro não soma histórico nem pagamento de fatura; janeiro começa zerado", () => {
+    const entries = [
+      entry({ id: "nov", date: "2026-11-10", amountCents: 90000 }),
+      entry({ id: "mercado-cartao", date: "2026-12-05", paymentMethod: "cartao", cardSettlement: "pending", amountCents: 50000 }),
+      entry({ id: "pix", date: "2026-12-06", amountCents: 10000 }),
+      entry({ id: "fatura", date: "2026-12-07", description: "Pgto Fat Cartao C6", isCardBillPayment: true, amountCents: 50000 }),
+    ];
+    const mes = buildCategorySpending(entries, DECEMBER);
+    const counted = entries.filter(isCountedCategoryExpense).map((e) => ({
+      date: e.date, categoryId: e.categoryId || "uncategorized",
+      categoryName: e.categoryName || "Sem categoria", categoryColor: e.categoryColor || "#94A3B8",
+      amountCents: e.amountCents,
+    }));
+    const cartaoDez = buildCategoryTotalsForMonth(counted, "2026-12");
+    expect(cartaoDez.reduce((sum, c) => sum + c.amountCents, 0)).toBe(mes.totalCents);
+    expect(mes.totalCents).toBe(60000);
+    expect(buildCategoryTotalsForMonth(counted, "2027-01")).toEqual([]);
+    expect(buildCategoryTotalsForMonth(counted, "all").reduce((sum, c) => sum + c.amountCents, 0)).toBe(150000);
   });
 });

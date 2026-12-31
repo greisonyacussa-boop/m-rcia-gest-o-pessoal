@@ -7,12 +7,8 @@
 //   boleto...), sem separar as fatias por forma;
 // - pela data da compra (competência), dentro do período selecionado;
 // - receitas nunca entram; lançamentos antigos não são reclassificados.
-// O gráfico consolidado da aba Cartão usa a mesma regra no fluxo normal:
-// compras no cartão são registradas com status "pago" + cartão pendente, por
-// isso entram tanto na consulta dele (status "pago") quanto aqui. A única
-// diferença é que aqui também conta a compra no cartão registrada como
-// "pendente" (pagamento a prazo informado no cadastro), que a consulta do
-// cartão, filtrada só por status "pago", não alcança.
+// A aba Cartão usa a mesma regra e o mês selecionado por padrão; o
+// histórico completo só aparece quando "Todos os meses" é escolhido.
 
 export type FinanceCardSettlement = "pending" | "paid" | null;
 
@@ -231,4 +227,30 @@ export function groupCategorySpendingForChart(
       },
     ]),
   };
+}
+
+export type FinanceCategoryMonthEntry = {
+  date: string;
+  categoryId: string;
+  categoryName: string;
+  categoryColor: string;
+  amountCents: number;
+};
+
+/** Totais por categoria de um único mês (YYYY-MM); "all" = histórico. */
+export function buildCategoryTotalsForMonth(
+  entries: readonly FinanceCategoryMonthEntry[],
+  month: string,
+): Array<{ id: string; name: string; color: string; amountCents: number; count: number }> {
+  const totals = new Map<string, { id: string; name: string; color: string; amountCents: number; count: number }>();
+  for (const entry of entries) {
+    if (month !== "all" && entry.date.slice(0, 7) !== month) continue;
+    const current = totals.get(entry.categoryId) || {
+      id: entry.categoryId, name: entry.categoryName, color: entry.categoryColor, amountCents: 0, count: 0,
+    };
+    current.amountCents += entry.amountCents;
+    current.count += 1;
+    totals.set(entry.categoryId, current);
+  }
+  return Array.from(totals.values()).sort((a, b) => b.amountCents - a.amountCents);
 }
