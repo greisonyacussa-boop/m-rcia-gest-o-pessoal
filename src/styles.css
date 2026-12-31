@@ -214,6 +214,47 @@ body {
   font-size: 16px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  /* Estabilidade tipo app no celular: sem rolagem lateral, sem zoom
+     automático de texto e sem "puxar" a página para os lados. */
+  max-width: 100%;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+  position: relative;
+}
+
+img,
+video,
+canvas,
+svg {
+  max-width: 100%;
+}
+
+/* Toque sem atraso/zoom de duplo toque nos controles. */
+button,
+a,
+input,
+select,
+textarea,
+label,
+summary {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 768px) {
+  /* iOS/Android dão zoom ao focar campo com fonte menor que 16px.
+     Força 16px em todo campo no celular, mesmo com classe text-xs. */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 @layer base {

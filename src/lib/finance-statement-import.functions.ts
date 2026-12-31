@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { financeCardTransactionMetadata } from "./finance-balance";
 import { buildLearnedFinanceCategories } from "./finance-local-parse";
+import { resolveUnifiedCategoryId } from "./finance-category-aliases";
 import { isIsoDate } from "./finance-period";
 import { cardStatementExclusions, isStatementCardPayment, cleanStatementDescription, statementImportKey, statementImportKeyBatches, reconcileStatementRows, type ExistingFinanceEntry, type StatementKind } from "./finance-statement-import";
 
@@ -121,7 +122,15 @@ export const prepareFinanceStatementImport = createServerFn({ method: "POST" })
               type: row.tipo,
               paymentMethod: row.forma_pagamento,
             })),
-          ).map((entry) => ({ ...entry, displayName: (learnedRows.data || []).find((row: any) => row.metadata?.merchant_original === entry.description && row.categoria_id === entry.categoryId)?.descricao })),
+          ).map((entry) => ({
+            ...entry,
+            // Aprendizado futuro já na categoria unificada conta+cartão.
+            categoryId:
+              resolveUnifiedCategoryId(
+                entry.categoryId,
+                (categories.data || []).map((row: any) => ({ id: row.id, name: row.nome, type: row.tipo })),
+              ) || entry.categoryId,
+            displayName: (learnedRows.data || []).find((row: any) => row.metadata?.merchant_original === entry.description && row.categoria_id === entry.categoryId)?.descricao })),
       existing: existingRows,
     };
   });

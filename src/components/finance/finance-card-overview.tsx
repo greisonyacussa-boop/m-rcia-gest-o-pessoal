@@ -19,6 +19,8 @@ import type {
 import { formatMoney as financeMoney } from "@/components/finance/finance-states";
 import { FinanceCardPaymentPanel } from "./finance-card-payment-panel";
 import { buildCategoryTotalsForMonth } from "@/lib/finance-category-spending";
+import { foldCategoryName, unifiedCategoryName } from "@/lib/finance-category-aliases";
+import { CategoryAssignSelect } from "./category-assign-select";
 
 const monthLabel = (key: string) =>
   new Date(`${key}-01T12:00:00`).toLocaleDateString("pt-BR", {
@@ -70,10 +72,15 @@ type PaymentGroup = {
 function categoryTotals(items: FinanceCardLedgerItem[]): CategoryTotal[] {
   const totals = new Map<string, CategoryTotal>();
   for (const item of items) {
-    const id = item.categoryId || "uncategorized";
+    // Mesma categoria conta+cartão, parecidas juntas; iFood separado.
+    const name = item.categoryId ? unifiedCategoryName(item.categoryName) : item.categoryName;
+    const id =
+      item.categoryId && (name === "Transporte" || name === "Mercado")
+        ? `unified:${foldCategoryName(name)}`
+        : item.categoryId || "uncategorized";
     const current = totals.get(id) || {
       id,
-      name: item.categoryName,
+      name,
       color: item.categoryColor,
       amountCents: 0,
       count: 0,
@@ -318,6 +325,44 @@ export function FinanceCardOverview({
               : monthPaymentCategories.reduce((sum, item) => sum + item.count, 0)
           }
           monthName={activeMonthFilter === "all" ? null : monthLabel(activeMonthFilter)}
+          companyId={companyId}
+          categoryOptions={(data.categoryOptions || []).filter(
+            (option) => option.type === "despesa" || option.type === "ambos",
+          )}
+          onCategorySaved={onPaid}
+          detailItems={
+            categoryScope === "allPayments"
+              ? (data.allPaymentExpenses ?? [])
+                  .filter(
+                    (entry) =>
+                      activeMonthFilter === "all" || entry.date.slice(0, 7) === activeMonthFilter,
+                  )
+                  .map((entry) => ({
+                    id: entry.id,
+                    date: entry.date,
+                    description: entry.description,
+                    categoryId: entry.categoryId === "uncategorized" ? null : entry.categoryId,
+                    categoryName: entry.categoryName,
+                    amountCents: entry.amountCents,
+                    paymentLabel:
+                      entry.paymentMethod === "cartao"
+                        ? "Cartão"
+                        : entry.paymentMethod === "pix"
+                          ? "Pix/conta"
+                          : entry.paymentMethod || "Conta",
+                  }))
+              : scopedItems
+                  .filter((item) => categoryScope !== "pending" || item.settlement === "pending")
+                  .map((item) => ({
+                    id: item.id,
+                    date: item.date,
+                    description: item.description,
+                    categoryId: item.categoryId,
+                    categoryName: item.categoryName,
+                    amountCents: item.amountCents,
+                    paymentLabel: "Cartão",
+                  }))
+          }
         />
         <MonthlyChart data={monthlyChart} />
       </section>
@@ -521,6 +566,16 @@ function SummaryMetric({
   );
 }
 
+type CategoryDetailItem = {
+  id: string;
+  date: string;
+  description: string;
+  categoryId: string | null;
+  categoryName: string;
+  amountCents: number;
+  paymentLabel: string;
+};
+
 function CategoryDonut({
   categories,
   totalCents,
@@ -528,6 +583,10 @@ function CategoryDonut({
   onScopeChange,
   allPaymentExpenseCount,
   monthName,
+  companyId,
+  categoryOptions,
+  detailItems,
+  onCategorySaved,
 }: {
   monthName: string | null;
   categories: CategoryTotal[];
@@ -535,7 +594,21 @@ function CategoryDonut({
   scope: CategoryScope;
   onScopeChange: (scope: CategoryScope) => void;
   allPaymentExpenseCount: number;
+  companyId?: string;
+  categoryOptions?: Array<{ id: string; name: string; color?: string | null; type: string }>;
+  detailItems?: CategoryDetailItem[];
+  onCategorySaved?: () => void;
 }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = categories.find((item) => item.id === selectedId) || null;
+  const selectedItems = selected
+    ? (detailItems || []).filter(
+        (item) =>
+          (item.categoryId
+            ? unifiedCategoryName(item.categoryName)
+            : "Sem categoria") === selected.name,
+      )
+    : [];
   return (
     <section className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -618,7 +691,13 @@ function CategoryDonut({
           </div>
           <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
             {categories.map((item) => (
-              <div key={item.id} className="flex items-center gap-2 text-xs">
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSelectedId(selectedId === item.id ? null : item.id)}
+                aria-label={`Ver itens de ${item.name}`}
+                className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left text-xs transition hover:bg-muted/60"
+              >
                 <span className="size-2 shrink-0 rounded-full" style={{ background: item.color }} />
                 <span className="min-w-0 flex-1 truncate font-semibold">{item.name}</span>
                 <span className="tabular-nums text-muted-foreground">
@@ -627,9 +706,49 @@ function CategoryDonut({
                 <strong className="min-w-[90px] text-right tabular-nums">
                   {financeMoney(item.amountCents)}
                 </strong>
-              </div>
+              </button>
             ))}
           </div>
+          <p className="pt-1 text-[11px] text-muted-foreground">
+            Toque numa categoria para ver os itens. Em Sem categoria, escolha a categoria e a
+            MárcIA aprende para os próximos Pix iguais. Categoria é a mesma na conta e no
+            cartão; só o meio muda.
+          </p>
+          {selected && (
+            <div className="mt-2 border-t border-border pt-2">
+              <strong className="text-xs font-black">{selected.name}</strong>
+              <div className="mt-1 max-h-72 space-y-1 overflow-y-auto pr-1">
+                {selectedItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-3 rounded-xl px-1 py-2 text-xs odd:bg-muted/40"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-bold">{item.description}</div>
+                      <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                        {dateLabel(item.date)} · {item.paymentLabel}
+                      </div>
+                      <CategoryAssignSelect
+                        companyId={companyId}
+                        transactionId={item.id}
+                        currentCategoryId={item.categoryId}
+                        options={categoryOptions || []}
+                        onSaved={onCategorySaved}
+                      />
+                    </div>
+                    <strong className="shrink-0 tabular-nums">
+                      {financeMoney(item.amountCents)}
+                    </strong>
+                  </div>
+                ))}
+                {!selectedItems.length && (
+                  <p className="py-2 text-xs text-muted-foreground">
+                    Nenhum item detalhado nesta seleção.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
         </>
       ) : (
         <EmptyCard

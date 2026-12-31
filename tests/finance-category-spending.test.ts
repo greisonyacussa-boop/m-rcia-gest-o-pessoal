@@ -340,3 +340,63 @@ describe("aba Cartão: mês selecionado bate com a aba Mês", () => {
     expect(buildCategoryTotalsForMonth(counted, "all").reduce((sum, c) => sum + c.amountCents, 0)).toBe(150000);
   });
 });
+
+// --- Sem categoria clicável / categorias juntas (31/12/2026) ---
+import {
+  unifiedCategoryName,
+  resolveUnifiedCategoryId,
+  unifiedCategoryOptions,
+} from "../src/lib/finance-category-aliases";
+import { financeCategoryLearningKey, buildLearnedFinanceCategories } from "../src/lib/finance-local-parse";
+
+describe("categorias parecidas juntas conta+cartão", () => {
+  test("Combustível/Automóvel junta em Transporte e Alimentação em Mercado; iFood separado", () => {
+    expect(unifiedCategoryName("Combustível/Automóvel")).toBe("Transporte");
+    expect(unifiedCategoryName("Transporte")).toBe("Transporte");
+    expect(unifiedCategoryName("Alimentação")).toBe("Mercado");
+    expect(unifiedCategoryName("Mercado")).toBe("Mercado");
+    expect(unifiedCategoryName("iFood")).toBe("iFood");
+    expect(unifiedCategoryName("Ifood")).toBe("Ifood");
+  });
+
+  test("gráfico soma Transporte+Combustível e Mercado+Alimentação, iFood fora", () => {
+    const entry = (id: string, categoryId: string, categoryName: string, amountCents: number, paymentMethod: string) => ({
+      id, date: "2026-12-10", description: id, categoryId, categoryName,
+      categoryColor: "#000", paymentMethod, amountCents, type: "despesa" as const, status: "pago",
+    });
+    const { categories, totalCents } = buildCategorySpending(
+      [
+        entry("1", "transporte", "Transporte", 1000, "pix"),
+        entry("2", "combustivel", "Combustível/Automóvel", 2000, "cartao"),
+        entry("3", "mercado", "Mercado", 3000, "pix"),
+        entry("4", "alimentacao", "Alimentação", 4000, "cartao"),
+        entry("5", "ifood", "iFood", 500, "pix"),
+      ],
+      { from: "2026-12-01", to: "2026-12-31" },
+    );
+    expect(totalCents).toBe(10500);
+    expect(categories.find((c) => c.name === "Transporte")?.amountCents).toBe(3000);
+    expect(categories.find((c) => c.name === "Mercado")?.amountCents).toBe(7000);
+    expect(categories.find((c) => c.name === "iFood")?.amountCents).toBe(500);
+    expect(categories).toHaveLength(3);
+  });
+
+  test("aprendizado futuro resolve para categoria unificada e opções não duplicam por meio", () => {
+    const options = [
+      { id: "alimentacao", name: "Alimentação", type: "despesa" },
+      { id: "mercado", name: "Mercado", type: "despesa" },
+      { id: "ifood", name: "iFood", type: "despesa" },
+    ];
+    expect(resolveUnifiedCategoryId("alimentacao", options)).toBe("mercado");
+    expect(unifiedCategoryOptions(options).map((o) => o.id)).toEqual(["mercado", "ifood"]);
+  });
+
+  test("chave de aprendizado do Pix é pelo remetente, sem boilerplate", () => {
+    expect(financeCategoryLearningKey("Pix enviado para Antonia Nayara Brandao Da Silva"))
+      .toBe(financeCategoryLearningKey("Pix para Antonia Nayara Brandao Da Silva"));
+    const learned = buildLearnedFinanceCategories([
+      { description: "Pix enviado para Antonia Nayara Brandao Da Silva", categoryId: "painel", type: "despesa", paymentMethod: "pix" },
+    ]);
+    expect(learned[0]?.categoryId).toBe("painel");
+  });
+});

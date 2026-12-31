@@ -44,6 +44,8 @@ function MonthOverviewPage() {
       links={financeLinks("app")}
       assistantName={branding.assistantName}
       loading={loading}
+      companyId={ctx.company?.id}
+      onCategorySaved={() => void refresh()}
     />
   );
 }
