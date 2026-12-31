@@ -14,6 +14,8 @@ import {
   type FinanceCardSettlement,
 } from "./finance-balance";
 import { buildCategorySpending } from "./finance-category-spending";
+import { financeCategoryLearningKey } from "./finance-local-parse";
+import { resolveUnifiedCategoryId } from "./finance-category-aliases";
 import { nextRecurrenceDate } from "./finance-recurrence";
 
 export type FinanceDashboardSnapshot = {
@@ -62,6 +64,8 @@ export type FinanceDashboardSnapshot = {
       status: string;
     }>;
   }>;
+  /** Categorias ativas para editar a categoria de um lançamento na tela. */
+  categoryOptions: Array<{ id: string; name: string; color: string | null; type: string }>;
   budgets: Array<{
     id: string;
     categoryId: string;
@@ -299,7 +303,7 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
         .eq("company_id", data.companyId)
         .eq("ativo", true)
         .order("nome"),
-      db.from("fin_categoria").select("id,nome,tipo,cor").eq("company_id", data.companyId),
+      db.from("fin_categoria").select("id,nome,tipo,cor,ativo").eq("company_id", data.companyId),
       db
         .from("fin_orcamento")
         .select("id,categoria_id,limite_cents,competencia")
@@ -518,6 +522,10 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
       forecast,
       cashflow,
       categories: categoryList,
+      categoryOptions: (categories.data || [])
+        .filter((row: any) => row.ativo !== false)
+        .map((row: any) => ({ id: row.id, name: row.nome, color: row.cor ?? null, type: row.tipo }))
+        .sort((a: any, b: any) => a.name.localeCompare(b.name, "pt-BR")),
       budgets: budgetList,
       accounts: (accounts.data || []).map((row: any) => ({
         id: row.id,
@@ -1125,6 +1133,123 @@ export const updateFinanceTransaction = createServerFn({ method: "POST" })
     if (updateError) throw new Error(updateError.message);
     if (!updated) throw new Error("O lançamento não foi atualizado.");
     return updated;
+  });
+
+
+/**
+ * Edita só a categoria de um lançamento (ex.: item "Sem categoria" do
+ * extrato importado) e ensina a MárcIA: o lançamento categorizado entra no
+ * aprendizado por histórico (remetente/descrição do Pix) usado nas próximas
+ * importações e no chat. Outros lançamentos ainda sem categoria com o mesmo
+ * remetente/descrição recebem a mesma categoria de uma vez. Nada é apagado;
+ * valor, data, conta e cartão não mudam.
+ */
+export const setFinanceTransactionCategory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { companyId: string; transactionId: string; categoryId?: string | null }) => {
+    const companyId = String(input?.companyId || "").trim();
+    const transactionId = String(input?.transactionId || "").trim();
+    const categoryId = input?.categoryId ? String(input.categoryId).trim() || null : null;
+    if (!companyId) throw new Error("Conta não informada.");
+    if (!transactionId) throw new Error("Lançamento não informado.");
+    return { companyId, transactionId, categoryId };
+  })
+  .handler(async ({ context, data }) => {
+    await authorize(context, data.companyId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const { data: current, error: currentError } = await db
+      .from("fin_lancamento")
+      .select("id,tipo,descricao,categoria_id,metadata,created_by")
+      .eq("id", data.transactionId)
+      .eq("company_id", data.companyId)
+      .neq("status", "cancelado")
+      .maybeSingle();
+    if (currentError) throw new Error(currentError.message);
+    if (!current) throw new Error("Lançamento não encontrado ou já removido.");
+
+    let categoryName: string | null = null;
+    if (data.categoryId) {
+      const { data: category, error: categoryError } = await db
+        .from("fin_categoria")
+        .select("id,nome,tipo,ativo")
+        .eq("id", data.categoryId)
+        .eq("company_id", data.companyId)
+        .maybeSingle();
+      if (categoryError) throw new Error(categoryError.message);
+      if (!category || !category.ativo) throw new Error("Escolha uma categoria ativa desta conta.");
+      if (category.tipo !== "ambos" && category.tipo !== current.tipo)
+        throw new Error("A categoria não corresponde ao tipo do lançamento.");
+      categoryName = category.nome;
+      // Categoria parecida escolhida cai na unificada (ex.: Alimentação ->
+      // Mercado, Combustível/Automóvel -> Transporte; iFood separado).
+      const { data: allCategories } = await db
+        .from("fin_categoria")
+        .select("id,nome,tipo")
+        .eq("company_id", data.companyId)
+        .eq("ativo", true);
+      const unifiedId = resolveUnifiedCategoryId(
+        data.categoryId,
+        (allCategories || []).map((row: any) => ({ id: row.id, name: row.nome, type: row.tipo })),
+      );
+      if (unifiedId && unifiedId !== data.categoryId) {
+        data.categoryId = unifiedId;
+        categoryName =
+          (allCategories || []).find((row: any) => row.id === unifiedId)?.nome || categoryName;
+      }
+    }
+
+    const learningKey = financeCategoryLearningKey(
+      String(current.metadata?.merchant_original || current.descricao || ""),
+    );
+    const learnedMetadata = (metadata: any) => ({
+      ...(metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata : {}),
+      category_learning: data.categoryId
+        ? { key: learningKey, category_id: data.categoryId, source: "manual_edit", learned_at: new Date().toISOString() }
+        : null,
+    });
+
+    const { data: updated, error: updateError } = await db
+      .from("fin_lancamento")
+      .update({ categoria_id: data.categoryId, metadata: learnedMetadata(current.metadata) })
+      .eq("id", data.transactionId)
+      .eq("company_id", data.companyId)
+      .select("id")
+      .maybeSingle();
+    if (updateError) throw new Error(updateError.message);
+    if (!updated) throw new Error("O lançamento não foi atualizado.");
+
+    // Mesmo remetente/descrição ainda sem categoria: aplica junto, para a
+    // lista "Sem categoria" limpar de uma vez. Só quem está sem categoria;
+    // categoria já escolhida nunca é sobrescrita.
+    let alsoUpdated = 0;
+    if (data.categoryId && learningKey.length >= 3) {
+      const { data: siblings, error: siblingsError } = await db
+        .from("fin_lancamento")
+        .select("id,descricao,metadata")
+        .eq("company_id", data.companyId)
+        .eq("tipo", current.tipo)
+        .is("categoria_id", null)
+        .neq("status", "cancelado")
+        .neq("id", data.transactionId)
+        .limit(500);
+      if (!siblingsError) {
+        for (const sibling of siblings || []) {
+          const siblingKey = financeCategoryLearningKey(
+            String(sibling.metadata?.merchant_original || sibling.descricao || ""),
+          );
+          if (siblingKey !== learningKey) continue;
+          const { error } = await db
+            .from("fin_lancamento")
+            .update({ categoria_id: data.categoryId, metadata: learnedMetadata(sibling.metadata) })
+            .eq("id", sibling.id)
+            .eq("company_id", data.companyId)
+            .is("categoria_id", null);
+          if (!error) alsoUpdated += 1;
+        }
+      }
+    }
+    return { id: updated.id, categoryId: data.categoryId, categoryName, alsoUpdated, learningKey };
   });
 
 export const cancelFinanceTransaction = createServerFn({ method: "POST" })

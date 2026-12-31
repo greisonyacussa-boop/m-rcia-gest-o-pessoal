@@ -130,7 +130,7 @@ export function financeCategoryLearningKey(description: string): string {
     )
     .replace(/\b(dia\s+\d{1,2}|hoje|ontem|anteontem)\b/g, " ")
     .replace(
-      /\b(pix|cartao|dinheiro|boleto|transferencia|credito|debito|reais|conto|contos)\b/g,
+      /\b(pix|cartao|dinheiro|boleto|transferencia|credito|debito|reais|conto|contos|recebido|recebida|enviado|enviada|remetente|destinatario|favorecido|para)\b/g,
       " ",
     )
     .replace(/\b(no|na|pelo|pela|via|com|de|do|da|em|um|uma)\b/g, " ")

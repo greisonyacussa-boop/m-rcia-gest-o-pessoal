@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isFinanceCardBillPayment, loadFinanceRows, readFinanceCardSettlement } from "./finance-balance";
 import { isCountedCategoryExpense } from "./finance-category-spending";
+import { foldCategoryName, unifiedCategoryName } from "./finance-category-aliases";
 
 export type FinanceCardPaymentResult = {
   paidCount: number;
@@ -33,6 +34,9 @@ export type FinanceExpenseCategoryTotal = {
 };
 
 export type FinanceExpenseEntry = {
+  id: string;
+  description: string;
+  paymentMethod: string | null;
   date: string;
   categoryId: string;
   categoryName: string;
@@ -48,6 +52,7 @@ export type FinanceCardLedger = {
   /** Despesas pagas (todos os meios) por competência, para filtrar por mês na tela. */
   allPaymentExpenses: FinanceExpenseEntry[];
   accounts: Array<{ id: string; name: string }>;
+  categoryOptions?: Array<{ id: string; name: string; color: string | null; type: string }>;
   pendingTotalCents: number;
   pendingCount: number;
   settledTotalCents: number;
@@ -154,7 +159,7 @@ export const getFinanceCardLedger = createServerFn({ method: "POST" })
           .order("id", { ascending: false })
           .range(from, to),
       ),
-      db.from("fin_categoria").select("id,nome,cor").eq("company_id", data.companyId),
+      db.from("fin_categoria").select("id,nome,cor,tipo,ativo").eq("company_id", data.companyId),
       db.from("fin_conta").select("id,nome,ativo").eq("company_id", data.companyId),
       db.from("fin_cartao").select("id,nome,ultimos_quatro").eq("company_id", data.companyId),
     ]);
@@ -180,10 +185,16 @@ export const getFinanceCardLedger = createServerFn({ method: "POST" })
           description: row.descricao, categoryName: category?.nome, paymentMethod: row.forma_pagamento, metadata: row.metadata,
         }),
       })) continue;
-      const id = row.categoria_id || "uncategorized";
+      const unifiedName = row.categoria_id
+        ? unifiedCategoryName(category?.nome || "Sem categoria")
+        : "Sem categoria";
+      const id =
+        row.categoria_id && (unifiedName === "Transporte" || unifiedName === "Mercado")
+          ? `unified:${foldCategoryName(unifiedName)}`
+          : row.categoria_id || "uncategorized";
       const current = allPaymentCategoryMap.get(id) || {
         id,
-        name: category?.nome || "Sem categoria",
+        name: unifiedName,
         color: category?.cor || "#94A3B8",
         amountCents: 0,
         expenseCount: 0,
@@ -192,6 +203,9 @@ export const getFinanceCardLedger = createServerFn({ method: "POST" })
       current.expenseCount += 1;
       allPaymentCategoryMap.set(id, current);
       allPaymentExpenses.push({
+        id: String(row.id),
+        description: String(row.descricao || "Despesa"),
+        paymentMethod: row.forma_pagamento || null,
         date: isoDate(row.competencia) || isoDate(row.created_at) || "",
         categoryId: id,
         categoryName: current.name,
@@ -249,6 +263,10 @@ export const getFinanceCardLedger = createServerFn({ method: "POST" })
       ),
       allPaymentExpenseCount: allPaymentExpenses.length,
       allPaymentExpenses,
+      categoryOptions: (categories.data || [])
+        .filter((row: any) => row.ativo !== false)
+        .map((row: any) => ({ id: row.id, name: row.nome, color: row.cor ?? null, type: row.tipo }))
+        .sort((a: any, b: any) => a.name.localeCompare(b.name, "pt-BR")),
       accounts: (accounts.data || [])
         .filter((account: any) => account.ativo)
         .map((account: any) => ({ id: account.id, name: account.nome }))

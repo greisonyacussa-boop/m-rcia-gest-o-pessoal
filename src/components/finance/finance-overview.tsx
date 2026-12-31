@@ -36,6 +36,7 @@ import type { FinanceDashboardSnapshot } from "@/lib/finance-dashboard.functions
 import { PAYMENT_METHOD_LABELS, formatPeriodLabel, type FinancePeriod } from "@/lib/finance-period";
 import { OTHERS_CATEGORY_ID, groupCategorySpendingForChart } from "@/lib/finance-category-spending";
 import { PeriodFilter } from "./period-filter";
+import { CategoryAssignSelect } from "./category-assign-select";
 import type { FinanceLinks } from "./finance-links";
 
 export const money = (valueCents: number) =>
@@ -44,7 +45,9 @@ export const money = (valueCents: number) =>
 export type FinanceOverviewData = Pick<
   FinanceDashboardSnapshot,
   "period" | "totals" | "forecast" | "cashflow" | "categories" | "upcoming" | "latest" | "insight"
->;
+> & {
+  categoryOptions?: FinanceDashboardSnapshot["categoryOptions"];
+};
 
 /** Visão do mês — compartilhada entre o painel real e a demonstração. */
 export function FinanceOverview({
@@ -55,6 +58,8 @@ export function FinanceOverview({
   assistantName,
   loading,
   banner,
+  companyId,
+  onCategorySaved,
 }: {
   data: FinanceOverviewData;
   period: FinancePeriod;
@@ -63,6 +68,8 @@ export function FinanceOverview({
   assistantName: string;
   loading?: boolean;
   banner?: ReactNode;
+  companyId?: string;
+  onCategorySaved?: () => void;
 }) {
   const { totals } = data;
   const [privateMode, setPrivateMode] = useState(false);
@@ -191,7 +198,7 @@ export function FinanceOverview({
 
       <section className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,.6fr)]">
         <Evolution data={data} links={links} />
-        <Categories data={data} />
+        <Categories data={data} companyId={companyId} onCategorySaved={onCategorySaved} />
       </section>
 
       <section className="flex flex-col gap-3 rounded-2xl border border-[color:var(--brand-soft-strong)] bg-[color:var(--brand-soft)] p-3.5 sm:flex-row sm:items-center">
@@ -637,7 +644,7 @@ function Evolution({ data, links }: { data: FinanceOverviewData; links: FinanceL
   );
 }
 
-function Categories({ data }: { data: FinanceOverviewData }) {
+function Categories({ data, companyId, onCategorySaved }: { data: FinanceOverviewData; companyId?: string; onCategorySaved?: () => void }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Cartão, Pix e os demais meios somados juntos no período selecionado.
   // Todas as categorias aparecem individualmente no gráfico e na legenda —
@@ -709,6 +716,15 @@ function Categories({ data }: { data: FinanceOverviewData }) {
                   {item.cardSettlement === "pending" ? " · Cartão a pagar" : ""}
                   {item.cardSettlement === "paid" ? " · Cartão pago" : ""}
                 </div>
+                <CategoryAssignSelect
+                  companyId={companyId}
+                  transactionId={item.id}
+                  currentCategoryId={item.categoryId}
+                  options={(data.categoryOptions || []).filter(
+                    (option) => option.type === "despesa" || option.type === "ambos",
+                  )}
+                  onSaved={onCategorySaved}
+                />
               </div>
               <strong className="shrink-0 tabular-nums">{money(item.amountCents)}</strong>
             </div>
@@ -786,7 +802,7 @@ function Categories({ data }: { data: FinanceOverviewData }) {
           )}
           {chart.entries.length > 0 && (
             <p className="pt-1 text-[11px] text-muted-foreground">
-              Toque numa categoria para ver o extrato detalhado dela.
+              Toque numa categoria para ver o extrato dela. Em Sem categoria, escolha a categoria de cada item e a MárcIA aprende para os próximos Pix iguais.
             </p>
           )}
         </div>

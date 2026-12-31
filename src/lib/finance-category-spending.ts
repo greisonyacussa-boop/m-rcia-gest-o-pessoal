@@ -10,6 +10,8 @@
 // A aba Cartão usa a mesma regra e o mês selecionado por padrão; o
 // histórico completo só aparece quando "Todos os meses" é escolhido.
 
+import { foldCategoryName, unifiedCategoryName } from "./finance-category-aliases";
+
 export type FinanceCardSettlement = "pending" | "paid" | null;
 
 export type FinanceCategorySpendingEntry = {
@@ -146,8 +148,16 @@ export function buildCategorySpending(
     if (!isCountedCategoryExpense(entry)) continue;
     const date = entry.date.slice(0, 10);
     if (date < period.from || date > period.to) continue;
-    const id = entry.categoryId || UNCATEGORIZED_ID;
-    const name = entry.categoryName || "Sem categoria";
+    const originalId = entry.categoryId || UNCATEGORIZED_ID;
+    const originalName = entry.categoryName || "Sem categoria";
+    // Categorias parecidas juntas na exibição (Combustível/Automóvel ->
+    // Transporte, Alimentação/mercado -> Mercado; iFood separado).
+    // Lançamento antigo não é migrado nem apagado.
+    const name = entry.categoryId ? unifiedCategoryName(originalName) : originalName;
+    const id =
+      entry.categoryId && (name === "Transporte" || name === "Mercado")
+        ? `unified:${foldCategoryName(name)}`
+        : originalId;
     const color = entry.categoryColor || "#94A3B8";
     let category = byId.get(id);
     if (!category) {
@@ -159,8 +169,8 @@ export function buildCategorySpending(
       id: entry.id,
       date,
       description: entry.description,
-      categoryId: id,
-      categoryName: name,
+      categoryId: originalId,
+      categoryName: originalName,
       paymentMethod: entry.paymentMethod,
       amountCents: entry.amountCents,
       cardSettlement: entry.cardSettlement ?? null,
@@ -245,12 +255,20 @@ export function buildCategoryTotalsForMonth(
   const totals = new Map<string, { id: string; name: string; color: string; amountCents: number; count: number }>();
   for (const entry of entries) {
     if (month !== "all" && entry.date.slice(0, 7) !== month) continue;
-    const current = totals.get(entry.categoryId) || {
-      id: entry.categoryId, name: entry.categoryName, color: entry.categoryColor, amountCents: 0, count: 0,
+    const name =
+      entry.categoryId && entry.categoryId !== UNCATEGORIZED_ID
+        ? unifiedCategoryName(entry.categoryName)
+        : entry.categoryName;
+    const id =
+      name === "Transporte" || name === "Mercado"
+        ? `unified:${foldCategoryName(name)}`
+        : entry.categoryId;
+    const current = totals.get(id) || {
+      id, name, color: entry.categoryColor, amountCents: 0, count: 0,
     };
     current.amountCents += entry.amountCents;
     current.count += 1;
-    totals.set(entry.categoryId, current);
+    totals.set(id, current);
   }
   return Array.from(totals.values()).sort((a, b) => b.amountCents - a.amountCents);
 }
