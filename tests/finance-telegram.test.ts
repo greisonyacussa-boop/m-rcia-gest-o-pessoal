@@ -263,3 +263,48 @@ describe("foto de comprovante no Telegram", () => {
     expect(result.reply).toContain("vincule sua conta");
   });
 });
+
+describe("memória de lançamento confirmado no Telegram", () => {
+  test("novo comprovante do mesmo nome reutiliza categoria e Pix, mas exige confirmar", async () => {
+    const { handleFinanceTelegram } = await import("../src/lib/finance-telegram.server");
+    let transactionInserts = 0;
+    let pendingDraft: any = null;
+    const chain = (table: string): any => {
+      const c: any = {};
+      for (const m of ["select", "eq", "neq", "in", "gte", "order", "limit", "update", "ilike"])
+        c[m] = () => c;
+      c.insert = () => { if (table === "fin_lancamento") transactionInserts++; return c; };
+      c.upsert = (data: any) => { if (table === "marcia_ai_command") pendingDraft = data; return c; };
+      c.maybeSingle = async () => table === "fin_telegram_identity"
+        ? {data:{id:"i1",company_id:"comp1",user_id:"user1",active:true},error:null} : {data:null,error:null};
+      c.then = (resolve: any) => resolve({
+        data: table === "fin_categoria"
+          ? [{id:categories[0].id,nome:"Educação",tipo:"despesa",cor:null}]
+          : table === "fin_lancamento"
+            ? [{id:"old",descricao:"Escola",categoria_id:categories[0].id,tipo:"despesa",forma_pagamento:"pix",status:"pago"}]
+            : [],
+        error:null,
+      });
+      return c;
+    };
+    const db = {from: (table: string) => chain(table),
+      rpc: async (name: string) => ({data:name === "consume_ai_credit" ? true : null,error:null})};
+    const result = await handleFinanceTelegram({
+      db, chatId:123, message:"",
+      image:{fileId:"foto",mimeType:"image/jpeg",fileSize:1000},
+      downloadImage:async () => "data:image/jpeg;base64,AAAA",
+      interpretReceipt:async () => ({
+        intent:"record_expense",type:"despesa",summary:"Escola",amountCents:2500,
+        categoryId:null,categoryName:null,paymentStatus:"paid",date:"2027-01-01",
+        paymentMethod:null,channel:"telegram",
+      }),
+    } as any);
+    expect(result.reply).toContain("CONFIRMAR");
+    expect(result.reply).toContain("Educação");
+    expect(result.reply).toContain("pix");
+    expect(pendingDraft.status).toBe("ready");
+    expect(pendingDraft.draft.amountCents).toBe(2500);
+    expect(pendingDraft.draft.date).toBe("2027-01-01");
+    expect(transactionInserts).toBe(0);
+  });
+});
