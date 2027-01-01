@@ -9,6 +9,7 @@ type CentralInbound = {
   providerMessageId?: string | null;
   imageDataUrl?: string | null;
   buttonPayload?: string | null;
+  localCompanyId?: string;
   sendText: (reply: string) => Promise<void>;
 };
 
@@ -60,6 +61,7 @@ async function persistInbound(db: any, input: CentralInbound, companyId: string,
     const duplicate = await db
       .from("mensagens")
       .select("id")
+      .eq("company_id", companyId)
       .eq("whatsapp_message_id", input.providerMessageId)
       .maybeSingle();
     if (duplicate.error) throw new Error(duplicate.error.message);
@@ -144,13 +146,13 @@ export async function processCentralFinanceWhatsapp(input: CentralInbound) {
 
   // Confirmação da compra aprovada (COMEÇAR <código> ou botão Começar da Meta).
   const { tryActivatePurchase } = await import("./purchase-onboarding.server");
-  const activation = await tryActivatePurchase({
+  const activation = input.localCompanyId ? null : await tryActivatePurchase({
     phone,
     displayName: input.displayName || null,
     message: input.message,
     buttonPayload: input.buttonPayload || null,
   });
-  if (activation.handled) {
+  if (activation?.handled) {
     if (!activation.ok || !activation.companyId || !activation.userId) {
       await input.sendText(activation.reply);
       return { status: "activation_invalid" };
@@ -173,7 +175,7 @@ export async function processCentralFinanceWhatsapp(input: CentralInbound) {
   }
 
   const tenant = await resolveTenant(db, phone, input.message);
-  if (!tenant.company_id || !tenant.user_id) {
+  if (!tenant.company_id || !tenant.user_id || (input.localCompanyId && tenant.company_id !== input.localCompanyId)) {
     await input.sendText(
       tenant.pairing
         ? "Esse código venceu ou não existe. Abra o aplicativo, gere um novo código em WhatsApp e tente novamente."
@@ -231,6 +233,7 @@ export async function processCentralFinanceWhatsapp(input: CentralInbound) {
       phone,
       message: input.message,
       imageDataUrl: input.imageDataUrl || null,
+      freeOnly: Boolean(input.localCompanyId),
     });
     await deliver(db, input, companyId, result.userId || userId, result.reply, ref, true);
     return { status: result.authorized ? "ok" : "not_linked" };

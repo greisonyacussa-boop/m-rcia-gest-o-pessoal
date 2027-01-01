@@ -181,11 +181,12 @@ function hasFreeCredentials(mode: "cloudflare" | "groq", creds: { accountId: str
  */
 export async function maybeByokChat(
   messages: ChatMsg[],
-  options: { json?: boolean } = {},
+  options: { json?: boolean; freeOnly?: boolean } = {},
 ): Promise<string | null> {
   const cfg = await getAiProviderConfig();
   const mode = normalizeAiMode(cfg?.mode);
   if (!cfg || mode === "openrouter") return null;
+  if (options.freeOnly && (mode === "openai" || mode === "anthropic")) return null;
   if (cfg.test_ok !== true)
     throw new Error(
       "O provedor de IA ativo não está validado. Confira em Master \u2192 IA e créditos e tente novamente.",

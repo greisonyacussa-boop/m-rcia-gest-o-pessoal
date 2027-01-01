@@ -97,7 +97,7 @@ function ConexaoPage() {
   }, [companyId, plan.features.automacoes, plan.loading]);
 
   async function generatePairing() {
-    if (!companyId || !channel.connected) return;
+    if (!companyId || (!channel.connected && channel.provider !== "local")) return;
     setActionLoading(true);
     try {
       const result = await createPairing({ data: { companyId } });
@@ -213,6 +213,8 @@ function ConexaoPage() {
               <Badge variant="outline">
                 <Loader2 className="animate-spin" /> Conferindo
               </Badge>
+            ) : channel.provider === "local" ? (
+              <Badge variant="outline">Worker local configurado</Badge>
             ) : channel.connected ? (
               <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
                 <CheckCircle2 /> Online
@@ -226,9 +228,11 @@ function ConexaoPage() {
         </div>
 
         <div className="p-6 sm:p-7">
-          {!channel.connected ? (
+          {channel.provider === "local" && <p className="mb-4 text-sm text-muted-foreground">Modo Evolution local: mantenha o worker do seu PC ativo. A autorização abaixo não indica que o PC está online.</p>}
+          {!channel.connected && channel.provider !== "local" ? (
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
               <b>O WhatsApp ainda está sendo preparado pela plataforma.</b>
+              <p className="mt-2 text-xs">Para configurar o worker local, use o ID desta conta: <code>{companyId}</code></p>
               <p className="mt-1">
                 Você não precisa configurar servidor, Evolution ou Meta. Enquanto isso, continue
                 usando voz, texto e foto dentro do aplicativo.

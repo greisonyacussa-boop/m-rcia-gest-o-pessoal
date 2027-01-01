@@ -49,6 +49,11 @@ export const getFinanceWhatsappChannel = createServerFn({ method: "POST" })
     if (result.error) throw new Error(result.error.message);
     const { isActiveChannelConnected } = await import("./purchase-onboarding-rules");
     const connected = isActiveChannelConnected(result.data);
+    const { localWhatsappConfig } = await import("./local-whatsapp.server");
+    const local = localWhatsappConfig();
+    if (!result.data?.active_provider && local?.companyId === data.companyId) {
+      return { connected: false, provider: "local", phone: "+" + local.bot, status: "local_configured", lastError: null };
+    }
     return {
       connected,
       provider: result.data?.active_provider || null,

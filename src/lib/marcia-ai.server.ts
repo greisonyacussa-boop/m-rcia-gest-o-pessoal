@@ -23,6 +23,7 @@ export interface MarciaAiConfig {
   model?: string;
   /** Resposta esperada em JSON (Groq usa json_object; demais validam no app). */
   json?: boolean;
+  freeOnly?: boolean;
 }
 
 export async function marciaAiChat(
@@ -36,7 +37,7 @@ export async function marciaAiChat(
     await import("./ai-provider.server");
 
   // OpenAI/Anthropic só assumem quando ativados, validados e com chave.
-  const byok = await maybeByokChat(messages, { json: cfg.json });
+  const byok = await maybeByokChat(messages, { json: cfg.json, freeOnly: cfg.freeOnly });
   if (byok !== null) return byok;
 
   const providerCfg = await getAiProviderConfig();

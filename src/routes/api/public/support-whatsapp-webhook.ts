@@ -21,6 +21,10 @@ export const Route = createFileRoute("/api/public/support-whatsapp-webhook")({
         return new Response(challenge, { status: 200, headers: { "Content-Type": "text/plain" } });
       },
       POST: async ({ request }) => {
+        if (request.headers.has("x-marcia-local-worker")) {
+          const { handleLocalWhatsapp } = await import("@/lib/local-whatsapp.server");
+          return handleLocalWhatsapp(request);
+        }
         const rawBody = await request.text();
         let payload: any = {};
         try {

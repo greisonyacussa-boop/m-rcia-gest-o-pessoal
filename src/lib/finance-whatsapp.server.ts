@@ -331,6 +331,7 @@ async function interpret(
   previous: Draft | null,
   context: FinanceContext,
   imageDataUrl?: string | null,
+  freeOnly = false,
 ) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const system = `Você é o cérebro financeiro da MárcIA. Transforme a mensagem ou o comprovante em UMA ação financeira estruturada.
@@ -367,7 +368,7 @@ FORMATO: {"intent":"...","type":null,"summary":null,"amountCents":null,"category
       { role: "system", content: system },
       { role: "user", content },
     ],
-    { model: DEFAULT_AI_MODEL, json: true },
+    { model: DEFAULT_AI_MODEL, json: true, freeOnly },
   );
   return normalize(json(raw));
 }
@@ -599,6 +600,7 @@ export async function handleFinanceWhatsapp(input: {
   phone: string;
   message: string;
   imageDataUrl?: string | null;
+  freeOnly?: boolean;
 }) {
   if (!(await whatsappFinanceEnabled(input.db, input.companyId))) {
     return {
@@ -966,6 +968,7 @@ export async function handleFinanceWhatsapp(input: {
       trustedPrevious,
       context,
       input.imageDataUrl,
+      input.freeOnly,
     );
     const explicitPayment = resolveExplicitFinancePaymentMethod(
       input.message,
