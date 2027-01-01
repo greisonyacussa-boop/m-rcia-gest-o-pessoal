@@ -33,6 +33,32 @@ import {
   type MarciaChatController,
 } from "./marcia-chat-types";
 
+// Base64 aumenta o arquivo em ~33%; manter a requisição abaixo dos 4,5 MB
+// do plano padrão da Vercel e do limite de imagem dos provedores.
+const MAX_IMAGE_DATA_URL = 3_400_000;
+
+async function prepareImage(dataUrl: string): Promise<string> {
+  if (dataUrl.length <= MAX_IMAGE_DATA_URL && !dataUrl.startsWith("data:image/webp")) return dataUrl;
+  const image = new Image();
+  image.src = dataUrl;
+  await image.decode();
+  let scale = Math.min(1, 2400 / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Não consegui preparar a foto. Tente um JPG ou PNG menor.");
+  for (let attempt = 0; attempt < 5; attempt++) {
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const prepared = canvas.toDataURL("image/jpeg", 0.9 - attempt * 0.05);
+    if (prepared.length <= MAX_IMAGE_DATA_URL) return prepared;
+    scale *= 0.8;
+  }
+  throw new Error("A foto é grande demais para análise. Recorte o comprovante e tente novamente.");
+}
+
 function readAttachment(file: File): Promise<ChatAttachment> {
   return new Promise((resolve, reject) => {
     const isPdf = file.type === "application/pdf";
@@ -42,16 +68,21 @@ function readAttachment(file: File): Promise<ChatAttachment> {
     if (file.size > MAX_ATTACHMENT_BYTES)
       return reject(new Error("O arquivo precisa ter até 5 MB."));
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const dataUrl = typeof reader.result === "string" ? reader.result : "";
       if (!dataUrl) return reject(new Error("Não foi possível ler o arquivo."));
-      resolve({
-        name: file.name || (isPdf ? "comprovante.pdf" : "foto.jpg"),
-        size: file.size,
-        mimeType: file.type,
-        kind: isPdf ? "pdf" : "image",
-        dataUrl,
-      });
+      try {
+        const prepared = isImage ? await prepareImage(dataUrl) : dataUrl;
+        resolve({
+          name: file.name || (isPdf ? "comprovante.pdf" : "foto.jpg"),
+          size: file.size,
+          mimeType: prepared.startsWith("data:image/jpeg") ? "image/jpeg" : file.type,
+          kind: isPdf ? "pdf" : "image",
+          dataUrl: prepared,
+        });
+      } catch {
+        reject(new Error("Não consegui preparar esta foto. Envie um PNG ou JPG nítido e menor."));
+      }
     };
     reader.onerror = () => reject(new Error("Não foi possível ler o arquivo."));
     reader.readAsDataURL(file);
@@ -256,6 +287,14 @@ export function MarciaChat({
         )}
         {busy && <Thinking assistantName={assistantName} executing={phase === "executing"} />}
       </div>
+
+      {controller.retryAttachment && lastAssistant?.kind === "error" && !busy && (
+        <div className="border-t border-border px-3 py-2 sm:px-6">
+          <Button size="sm" variant="outline" onClick={() => void controller.retryAttachment?.()}>
+            Tentar ler a foto novamente
+          </Button>
+        </div>
+      )}
 
       {pending?.mode === "question" &&
         pending.quickReplies.length > 0 &&

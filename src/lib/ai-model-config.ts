@@ -11,6 +11,9 @@ export const FREE_AI_MODES = ["cloudflare", "groq", "openrouter"] as const;
 
 export const DEFAULT_CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it" as const;
 export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b" as const;
+// Rota dedicada a imagens, sem trocar a configuração do chat de texto.
+export const CLOUDFLARE_VISION_MODEL = DEFAULT_CLOUDFLARE_MODEL;
+export const GROQ_VISION_MODEL = "qwen/qwen3.8-27b" as const;
 
 export const OPENROUTER_FREE_MODEL_IDS = [DEFAULT_AI_MODEL] as const;
 

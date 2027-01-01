@@ -41,6 +41,8 @@ export type MarciaChatController = {
   pending: ChatPendingTurn | null;
   historyLoading?: boolean;
   send: (text: string, attachment?: ChatAttachment | null) => Promise<void>;
+  /** Reenvia a última imagem que falhou, sem escolher novamente o arquivo. */
+  retryAttachment?: () => Promise<void>;
   confirm: () => Promise<void>;
   cancel: () => Promise<void>;
   setListening: (listening: boolean) => void;

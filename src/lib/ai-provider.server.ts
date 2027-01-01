@@ -7,6 +7,8 @@ import {
   DEFAULT_AI_MODEL,
   DEFAULT_CLOUDFLARE_MODEL,
   DEFAULT_GROQ_MODEL,
+  CLOUDFLARE_VISION_MODEL,
+  GROQ_VISION_MODEL,
   freeAiFailureMessage,
   isOpenRouterFreeModel,
   isValidAiModelId,
@@ -136,6 +138,37 @@ export async function aiProviderCredentials(mode: AiMode) {
   return { accountId: values.account_id || "", apiKey: values.api_key || "" };
 }
 
+/** Modelos de texto não recebem anexos de imagem. */
+export function hasImageInput(messages: ChatMsg[]): boolean {
+  return messages.some((message) =>
+    Array.isArray(message.content) && message.content.some((part) => part.type === "image_url"),
+  );
+}
+
+function visionMessages(messages: ChatMsg[]): ChatMsg[] {
+  // Formato comum documentado pelos provedores; não envia a extensão "detail"
+  // de OpenAI para os modelos de visão gratuitos.
+  return messages.map((message) => ({
+    ...message,
+    content: typeof message.content === "string" ? message.content : message.content.map((part) =>
+      part.type === "image_url"
+        ? { type: "image_url" as const, image_url: { url: part.image_url.url } }
+        : part,
+    ),
+  }));
+}
+
+function requireVisionJson(text: string, json: boolean | undefined): string {
+  if (!json) return text;
+  try {
+    const object = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, ""));
+    if (object && typeof object === "object" && !Array.isArray(object)) return text;
+  } catch {
+    // Uma resposta truncada, em branco ou não estruturada aciona a reserva.
+  }
+  throw new Error("A IA não conseguiu ler a imagem com segurança. Nada foi salvo.");
+}
+
 function hasFreeCredentials(mode: "cloudflare" | "groq", creds: { accountId: string; apiKey: string }) {
   return mode === "cloudflare" ? Boolean(creds.accountId && creds.apiKey) : Boolean(creds.apiKey);
 }
@@ -206,9 +239,10 @@ async function freeProviderChat(
   messages: ChatMsg[],
   options: { json?: boolean },
 ) {
-  return mode === "cloudflare"
+  const text = await (mode === "cloudflare"
     ? cloudflareChat(creds.accountId, creds.apiKey, model, messages)
-    : groqChat(creds.apiKey, model, messages, options);
+    : groqChat(creds.apiKey, model, messages, options));
+  return hasImageInput(messages) ? requireVisionJson(text, options.json) : text;
 }
 
 /**
@@ -222,14 +256,23 @@ export async function cloudflareChat(
   model: string,
   messages: ChatMsg[],
 ) {
-  const safeModel = isValidAiModelId("cloudflare", model) ? model : DEFAULT_CLOUDFLARE_MODEL;
+  const vision = hasImageInput(messages);
+  const safeModel = vision ? CLOUDFLARE_VISION_MODEL :
+    isValidAiModelId("cloudflare", model) ? model : DEFAULT_CLOUDFLARE_MODEL;
   const res = await fetchAiProvider(
     "Cloudflare",
     `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`,
     {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: safeModel, messages, max_tokens: 700, temperature: 0 }),
+      body: JSON.stringify({
+        model: safeModel,
+        messages: vision ? visionMessages(messages) : messages,
+        ...(vision
+          ? { max_completion_tokens: 1500, chat_template_kwargs: { enable_thinking: false } }
+          : { max_tokens: 700 }),
+        temperature: 0,
+      }),
     },
     { nonRetryableStatuses: new Set([429]), maxAttempts: 1 },
   );
@@ -245,7 +288,9 @@ export async function cloudflareChat(
   }
   if (data?.success === false || data?.errors?.length)
     throw new Error(freeAiFailureMessage("Cloudflare", 502));
-  const text = parseChatCompletionText(data) || String(data?.result?.response || "").trim();
+  // A API REST pode devolver as choices dentro do envelope result.
+  const text = parseChatCompletionText(data) || parseChatCompletionText(data?.result) ||
+    (typeof data?.result?.response === "string" ? data.result.response.trim() : "");
   if (!text) throw new Error("O Cloudflare retornou uma resposta vazia. Tente novamente; nada foi salvo.");
   return text;
 }
@@ -261,7 +306,9 @@ export async function groqChat(
   messages: ChatMsg[],
   options: { json?: boolean } = {},
 ) {
-  const safeModel = isValidAiModelId("groq", model) ? model : DEFAULT_GROQ_MODEL;
+  const vision = hasImageInput(messages);
+  const safeModel = vision ? GROQ_VISION_MODEL :
+    isValidAiModelId("groq", model) ? model : DEFAULT_GROQ_MODEL;
   const res = await fetchAiProvider(
     "Groq",
     "https://api.groq.com/openai/v1/chat/completions",
@@ -270,10 +317,10 @@ export async function groqChat(
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: safeModel,
-        messages,
-        max_completion_tokens: 700,
+        messages: vision ? visionMessages(messages) : messages,
+        max_completion_tokens: vision ? 1500 : 700,
         temperature: 0,
-        reasoning_effort: "low",
+        reasoning_effort: vision ? "none" : "low",
         ...(options.json ? { response_format: { type: "json_object" } } : {}),
       }),
     },

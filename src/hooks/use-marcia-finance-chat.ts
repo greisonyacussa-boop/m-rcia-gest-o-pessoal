@@ -44,6 +44,7 @@ export function useMarciaFinanceChat(
   const createCategoryFn = useServerFn(createFinanceCategory);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [phase, setPhase] = useState<ChatPhase>("idle");
+  const [failedAttachment, setFailedAttachment] = useState<{ companyId: string; text: string; attachment: ChatAttachment } | null>(null);
   const [pending, setPending] = useState<ChatPendingTurn | null>(null);
   const [historyLoading, setHistoryLoading] = useState(loadHistory);
   const [categories, setCategories] = useState<FinanceChatCategoryOption[]>([]);
@@ -210,6 +211,10 @@ export function useMarciaFinanceChat(
         await cancel();
         return;
       }
+      // Uma foto nova é um novo comprovante; não herda valor/data de outro
+      // rascunho que ainda esteja pendente.
+      if (attachment) commandIdRef.current = null;
+      setFailedAttachment(null);
       const message = text || "Leia este comprovante e prepare o lançamento.";
       append({
         role: "user",
@@ -258,6 +263,7 @@ export function useMarciaFinanceChat(
         const textError = isTimeoutError(error)
           ? "A IA demorou para responder. A tentativa foi encerrada; tente novamente em alguns instantes."
           : error?.message || "Não consegui entender agora. Tente novamente.";
+        if (attachment?.kind === "image") setFailedAttachment({ companyId, text, attachment });
         append({ role: "assistant", text: textError, kind: "error" });
         toast.error(textError);
       } finally {
@@ -278,6 +284,9 @@ export function useMarciaFinanceChat(
     pending,
     historyLoading,
     send,
+    retryAttachment: failedAttachment && failedAttachment.companyId === companyId
+      ? () => send(failedAttachment.text, failedAttachment.attachment)
+      : undefined,
     confirm,
     cancel,
     setListening,

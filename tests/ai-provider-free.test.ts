@@ -67,3 +67,40 @@ describe("provedores gratuitos Cloudflare/Groq", () => {
     expect(resolveConfiguredModel("openrouter", "openai/gpt-5")).toBe("openrouter/free");
   });
 });
+
+describe("comprovante por visão", () => {
+  const imageMessages = [
+    { role: "system" as const, content: "Leia o valor e responda JSON." },
+    { role: "user" as const, content: [
+      { type: "text" as const, text: "Leia o comprovante." },
+      { type: "image_url" as const, image_url: { url: "data:image/png;base64,iVBORw0KGgo=", detail: "high" as const } },
+    ] },
+  ];
+  const draft = '{"intent":"record_expense","amountCents":2500,"paymentMethod":"pix"}';
+
+  test("Cloudflare lê choices dentro do envelope REST result", async () => {
+    const calls = mockFetch(() => new Response(JSON.stringify({
+      success: true, result: { choices: [{ message: { content: draft } }] },
+    })));
+    expect(await cloudflareChat("conta", "token", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", imageMessages)).toBe(draft);
+    const body = JSON.parse(String(calls[0].init.body));
+    expect(body.model).toBe("@cf/google/gemma-4-26b-a4b-it");
+    expect(body.chat_template_kwargs.enable_thinking).toBe(false);
+    expect(body.messages[1].content[1].image_url).toEqual({ url: "data:image/png;base64,iVBORw0KGgo=" });
+  });
+
+  test("Groq usa Qwen multimodal e não GPT-OSS de texto", async () => {
+    const calls = mockFetch(() => ok(draft));
+    expect(await groqChat("token", "openai/gpt-oss-120b", imageMessages, { json: true })).toBe(draft);
+    const body = JSON.parse(String(calls[0].init.body));
+    expect(body.model).toBe("qwen/qwen3.8-27b");
+    expect(body.reasoning_effort).toBe("none");
+    expect(body.response_format).toEqual({type: "json_object"});
+    expect(body.messages[1].content[1].image_url.url).toContain("data:image/png");
+  });
+
+  test("Cloudflare mantém erro claro se a resposta realmente estiver vazia", async () => {
+    mockFetch(() => new Response(JSON.stringify({ success: true, result: { choices: [{message: {content: null}}] } })));
+    await expect(cloudflareChat("conta", "token", "@cf/google/gemma-4-26b-a4b-it", imageMessages)).rejects.toThrow("resposta vazia");
+  });
+});
