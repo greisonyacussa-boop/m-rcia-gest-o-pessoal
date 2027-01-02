@@ -219,3 +219,12 @@ export function statusLabel(
         ? "Vencido"
         : "Previsto";
 }
+
+/** Compare a full calendar month to the previous full month, otherwise equal-length windows. */
+export function previousFinancePeriod(period: { from: string; to: string }): { from: string; to: string } {
+  const previousEnd = addDays(period.from, -1);
+  if (period.from.slice(8) === "01" && period.from.slice(0, 7) === period.to.slice(0, 7) && addDays(period.to, 1).slice(8) === "01") {
+    return { from: previousEnd.slice(0, 7) + "-01", to: previousEnd };
+  }
+  return { from: addDays(previousEnd, -daysBetween(period.from, period.to)), to: previousEnd };
+}

@@ -45,7 +45,7 @@ export const money = (valueCents: number) =>
 
 export type FinanceOverviewData = Pick<
   FinanceDashboardSnapshot,
-  "period" | "totals" | "forecast" | "cashflow" | "categories" | "upcoming" | "latest" | "insight"
+  "period" | "totals" | "comparison" | "forecast" | "cashflow" | "categories" | "upcoming" | "latest" | "insight"
 > & {
   categoryOptions?: FinanceDashboardSnapshot["categoryOptions"];
 };
@@ -75,6 +75,7 @@ export function FinanceOverview({
   const { totals } = data;
   const [privateMode, setPrivateMode] = useState(false);
   const displayMoney = (value: number) => privateMode ? "R$ ••••" : money(value);
+  const afterCardCents = totals.availableCents - totals.cardPendingCents;
   const hasData = data.latest.length > 0 || data.upcoming.length > 0;
   return (
     <div className={`space-y-4 transition-opacity ${loading ? "opacity-60" : ""}`}>
@@ -113,7 +114,7 @@ export function FinanceOverview({
         className="grid grid-cols-2 gap-2.5 xl:grid-cols-4"
         aria-label="Indicadores"
       >
-        <div className="col-span-2 xl:col-span-4">
+        <div className="col-span-2 xl:col-span-2">
         <Metric
           featured
           icon={Scale}
@@ -127,6 +128,12 @@ export function FinanceOverview({
           }
           tone={totals.availableCents >= 0 ? "cyan" : "amber"}
         />
+        </div>
+        <div className="col-span-2 xl:col-span-2">
+          <Metric featured icon={Wallet} label="Saldo se quitasse o cartão em aberto"
+            value={displayMoney(afterCardCents)}
+            helper="Simulação: saldo do período menos a dívida atual do cartão. Não altera o saldo real."
+            tone={afterCardCents >= 0 ? "cyan" : "amber"} />
         </div>
         <Metric
           icon={ArrowDownLeft}
@@ -191,16 +198,18 @@ export function FinanceOverview({
         </section>
       ) : (
       <>
-      <FinanceReport data={data} />
-      <FinancialSummary data={data} links={links} assistantName={assistantName} />
-      <FinancialForecast data={data} />
-      <FinancialRadar data={data} />
-      <FinancialAlerts data={data} links={links} />
+      <PeriodComparison data={data} />
 
       <section className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,.6fr)]">
         <Evolution data={data} links={links} />
         <Categories data={data} companyId={companyId} onCategorySaved={onCategorySaved} />
       </section>
+
+      <FinancialAlerts data={data} links={links} />
+      <FinancialForecast data={data} />
+      <FinancialRadar data={data} />
+      <FinancialSummary data={data} links={links} assistantName={assistantName} />
+      <FinanceReport data={data} />
 
       <section className="flex flex-col gap-3 rounded-2xl border border-[color:var(--brand-soft-strong)] bg-[color:var(--brand-soft)] p-3.5 sm:flex-row sm:items-center">
         <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-[color:var(--brand)] text-white">
@@ -232,6 +241,29 @@ export function FinanceOverview({
 }
 
 
+/** Compare the actual cash movements without changing how card purchases affect balances. */
+function PeriodComparison({ data }: { data: FinanceOverviewData }) {
+  const previous = data.comparison;
+  if (!previous) return null;
+  const metrics = [
+    { label: "Entradas recebidas", current: data.totals.receivedCents, prior: previous.receivedCents },
+    { label: "Saídas de caixa", current: data.totals.spentCents, prior: previous.spentCents },
+    { label: "Compras no cartão", current: data.totals.cardExpenseCents, prior: previous.cardExpenseCents },
+  ];
+  return <section className="rounded-2xl border border-border bg-card p-4">
+    <h2 className="font-display text-base font-black">Comparação com período anterior</h2>
+    <p className="text-xs text-muted-foreground">{formatPeriodLabel(data.period)} comparado a {formatPeriodLabel(previous.period)}</p>
+    <div className="mt-3 grid gap-2 sm:grid-cols-3">
+      {metrics.map(metric => <div key={metric.label} className="min-w-0 rounded-xl border border-border/70 p-3">
+        <p className="text-xs font-semibold text-muted-foreground">{metric.label}</p>
+        <p className="mt-1 break-words font-display text-lg font-black tabular-nums">{money(metric.current)}</p>
+        <p className="text-xs text-muted-foreground">Anterior: {money(metric.prior)}</p>
+        <p className="mt-1 text-xs font-semibold">{metric.current > metric.prior ? "+" : ""}{money(metric.current - metric.prior)} de diferença</p>
+      </div>)}
+    </div>
+  </section>;
+}
+
 /** Indicador educativo, baseado exclusivamente nos lançamentos do período. */
 function FinanceReport({ data }: { data: FinanceOverviewData }) {
   const t = data.totals;
@@ -241,6 +273,7 @@ function FinanceReport({ data }: { data: FinanceOverviewData }) {
     ["Receitas pendentes", t.pendingIncomeCents], ["Despesas pendentes", t.pendingExpenseCents],
     ["Cartão em aberto (total)", t.cardPendingCents], ["Gastos no cartão no período", t.cardExpenseCents],
     ["Saldo previsto sem cartão em aberto", t.leftoverCents],
+    ["Saldo do período menos cartão em aberto atual (simulação)", t.availableCents - t.cardPendingCents],
   ];
   const exportCsv = () => {
     const safe = (value: string) => '"' + (/^[\s]*[=+@-]/.test(value) ? "'" + value : value).replace(/"/g, '""') + '"';

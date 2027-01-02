@@ -7,6 +7,7 @@ import {
   parseStatementDate,
   statementSelectedTotals,
   statementImportKeyBatches,
+  statementDedupePayload,
   uncertainStatementGroups,
 } from "../src/lib/finance-statement-import";
 import { buildLearnedFinanceCategories } from "../src/lib/finance-local-parse";
@@ -171,4 +172,19 @@ test("270 chaves de importação não extrapolam tamanho da URL", () => {
   expect(batches.length).toBeGreaterThan(1);
   expect(batches.flat()).toEqual(keys);
   for (const batch of batches) expect(batch.reduce((size,key)=>size+encodeURIComponent(key).length+8,0)).toBeLessThanOrEqual(2400);
+});
+
+test("chave de origem não confunde contas diferentes após edição da conta", () => {
+  const rows = buildStatementReview({ text: ofxConta, kind: "conta", categories, accountId: "conta2", existing: [{
+    date: "2026-12-10", amountCents: 15000, type: "despesa", description: "Drogaria Sao Paulo",
+    importKey: "extrato:conta:banco:abc1", kind: "conta", accountId: "conta2", sourceAccountId: "conta1",
+  }] });
+  expect(rows[0].duplicate).toBe(false);
+});
+
+test("impressão digital tem escopo de origem e independe da categoria escolhida", () => {
+  const row = { date: "2026-12-10", type: "despesa", amountCents: 100, description: "Farmácia", cleanDescription: "Farmácia", bankId: "ABC" };
+  expect(statementDedupePayload("conta", "A", row)).not.toBe(statementDedupePayload("conta", "B", row));
+  expect(statementDedupePayload("cartao", null, {...row, sourceCardLast4: "1111"})).not.toBe(statementDedupePayload("cartao", null, {...row, sourceCardLast4: "2222"}));
+  expect(statementDedupePayload("conta", "A", row)).toBe(statementDedupePayload("conta", "A", {...row, cleanDescription: "Outra descrição"}));
 });

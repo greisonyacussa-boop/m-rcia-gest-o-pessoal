@@ -72,3 +72,14 @@ describe("aprendizado de pessoas e estabelecimentos", () => {
     expect(await loadFinanceLearningHistory(db,"comp","")).toEqual([]);
   });
 });
+
+test("indexed old history normalizes accents and common payment prefixes, scoped to user and tenant", async () => {
+  const db = { rpc: async (name: string, args: unknown) => {
+    expect(name).toBe("find_finance_learning_history");
+    expect(args).toEqual({ _company_id: "comp", _user_id: "user", _kind: "despesa", _key: "roberto andrade" });
+    return { data: [row()], error: null };
+  }};
+  const prefs = await lookupFinancePreferences(db, "comp", "user", [], "PIX para Roberto Andrade", "despesa", categories);
+  expect(prefs.category?.id).toBe("painel");
+  expect(prefs.payment).toBe("pix");
+});

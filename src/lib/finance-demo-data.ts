@@ -9,7 +9,7 @@ import type {
 } from "./finance-dashboard.functions";
 import { calculateFinanceBalance, getFinanceCashDate } from "./finance-balance";
 import { buildCategorySpending } from "./finance-category-spending";
-import { addDays, daysBetween, isWithin, toIsoDate } from "./finance-period";
+import { addDays, daysBetween, isWithin, toIsoDate, previousFinancePeriod } from "./finance-period";
 
 const CATEGORIES: Record<string, string> = {
   Moradia: "#7C3AED",
@@ -503,6 +503,9 @@ export function buildDemoCardLedger(today: Date = new Date()): FinanceCardLedger
     ),
     allPaymentExpenseCount: allPaymentExpenses.length,
     allPaymentExpenses: allPaymentExpenses.map((transaction) => ({
+      id: transaction.id,
+      description: transaction.description,
+      paymentMethod: transaction.paymentMethod,
       date: transaction.date,
       categoryId: transaction.category || "uncategorized",
       categoryName: transaction.category || "Sem categoria",
@@ -607,7 +610,7 @@ export function buildDemoSnapshot(
   period: { from: string; to: string },
 ): Pick<
   FinanceDashboardSnapshot,
-  "period" | "totals" | "cashflow" | "categories" | "upcoming" | "latest" | "insight"
+  "period" | "totals" | "comparison" | "cashflow" | "categories" | "upcoming" | "latest" | "insight"
 > {
   const rows = transactions.filter((t) => isWithin(t.date, period.from, period.to));
   const balanceEntries = transactions.map((transaction) => ({
@@ -620,6 +623,8 @@ export function buildDemoSnapshot(
     paidAt: transaction.paidAt,
   }));
   const balance = calculateFinanceBalance(balanceEntries, period);
+  const comparisonPeriod = previousFinancePeriod(period);
+  const previous = calculateFinanceBalance(balanceEntries, comparisonPeriod);
   const {
     openingBalanceCents,
     availableCents,
@@ -696,6 +701,7 @@ export function buildDemoSnapshot(
   const top = categories[0];
   return {
     period,
+    comparison: { period: comparisonPeriod, receivedCents: previous.receivedCents, spentCents: previous.spentCents, cardExpenseCents: previous.cardExpenseCents },
     totals: {
       balanceCents: netCents,
       openingBalanceCents,

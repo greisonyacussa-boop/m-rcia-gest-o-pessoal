@@ -139,3 +139,27 @@ export const listFinanceCategories = createServerFn({ method: "POST" })
       type: row.tipo as FinanceCategoryType,
     }));
   });
+
+/** Authorized server-only edit; the database changes a root and its children atomically. */
+export const editFinanceCategory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: FinanceCategoryInput & { categoryId: string }) => {
+    const draft = validateFinanceCategoryInput(input);
+    const categoryId = String(input?.categoryId || "").trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(categoryId))
+      throw new Error("Categoria inválida.");
+    return { ...draft, categoryId };
+  })
+  .handler(async ({ context, data }) => {
+    const { requireCompanyAdminAccess } = await import("./company-admin-access.server");
+    const access = await requireCompanyAdminAccess(context.supabase, context.userId, data.companyId);
+    const { assertCompanyOperational } = await import("./plan-limits.server");
+    await assertCompanyOperational(data.companyId, { superAdminBypass: access.isSuperAdmin });
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await (supabaseAdmin as any).rpc("edit_finance_category", {
+      _company_id: data.companyId, _category_id: data.categoryId,
+      _name: data.name, _color: data.color, _parent_id: data.parentId || null,
+    });
+    if (error) throw new Error(error.code === "23505" ? financeCategoryDuplicateMessage(data.type) : error.message);
+    return { success: true };
+  });

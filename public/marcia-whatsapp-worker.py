@@ -84,7 +84,7 @@ class Worker:
     def cloud(self, data, check=False):
         headers = {"x-marcia-local-worker": self.cfg["token"]}
         if check: headers["x-marcia-local-check"] = "1"
-        return request(REMOTE, headers, data)
+        return request(REMOTE, headers, data, timeout=15 if check else 90)
 
     def state(self):
         value = self.evo("/instance/connectionState/" + INSTANCE)
@@ -220,12 +220,22 @@ class Worker:
             except (OSError, HTTPError, ValueError): print("Resposta não confirmada; confira o WhatsApp e o app.", flush=True)
         print("Mensagem:", result.get("status"), flush=True)
 
+    def heartbeat(self):
+        return self.cloud({"instance": INSTANCE, "phone": self.cfg["phone"],
+                           "bot": self.cfg["bot"], "heartbeat": True}, check=True)
+
     def run(self):
         print("Worker MárciA ativo. Nenhuma outra instância será modificada.", flush=True)
+        last_heartbeat = float("-inf")
         while True:
             try:
                 if self.state() == "open":
                     self.verify_bot()
+                    if time.monotonic() - last_heartbeat >= 300:
+                        last_heartbeat = time.monotonic()
+                        try: self.heartbeat()
+                        except (OSError, HTTPError, ValueError):
+                            print("Monitoramento do worker indisponível; mantendo processamento.", flush=True)
                     for msg in self.messages(): self.process(msg)
                 else:
                     # Connect retries without deleting/logging out any session.
@@ -254,7 +264,7 @@ def main():
             state = worker.state()
             print("Evolution:", state)
             if state == "open": worker.verify_bot()
-            print("MárciA:", worker.cloud({"instance": INSTANCE, "phone": worker.cfg["phone"], "bot": worker.cfg["bot"]}, check=True).get("status"))
+            print("MárciA:", worker.cloud({"instance": INSTANCE, "phone": worker.cfg["phone"], "bot": worker.cfg["bot"], "heartbeat": state == "open"}, check=True).get("status"))
         else: worker.run()
     except (OSError, HTTPError, ValueError) as e:
         raise SystemExit(f"Falha: {type(e).__name__} {getattr(e, 'code', '')}")

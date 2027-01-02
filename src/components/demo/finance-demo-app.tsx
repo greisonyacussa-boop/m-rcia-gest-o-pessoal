@@ -21,7 +21,7 @@ import {
   buildDemoTransactions,
 } from "@/lib/finance-demo-data";
 import { resolveFinancePeriod, toIsoDate, type FinancePeriod } from "@/lib/finance-period";
-import { makeFinanceSubcategoryName, type FinanceCategoryDraft } from "@/lib/finance-category-rules";
+import { makeFinanceSubcategoryName, splitFinanceCategoryName, type FinanceCategoryDraft } from "@/lib/finance-category-rules";
 
 const links = financeLinks("demo");
 
@@ -153,6 +153,7 @@ function DemoMovements() {
     .reduce((total, transaction) => total + transaction.amountCents, 0);
   const [period, setPeriod] = useState<FinancePeriod>(() => resolveFinancePeriod("this_month"));
   const [customCategories, setCustomCategories] = useState<FinanceCategoryItem[]>([]);
+  const [editedCategories, setEditedCategories] = useState<Record<string, FinanceCategoryItem>>({});
   const categories = useMemo(() => {
     const byName = new Map<string, FinanceCategoryItem>();
     for (const transaction of transactions) {
@@ -164,8 +165,8 @@ function DemoMovements() {
         type: transaction.type,
       });
     }
-    return [...byName.values(), ...customCategories];
-  }, [transactions, customCategories]);
+    return [...byName.values(), ...customCategories].map(category => editedCategories[category.id] || category);
+  }, [transactions, customCategories, editedCategories]);
   const items = useMemo(
     () => transactions.filter((t) => t.date >= period.from && t.date <= period.to),
     [transactions, period],
@@ -187,6 +188,22 @@ function DemoMovements() {
     setCustomCategories((current) => [...current, created]);
     return created;
   }
+  async function editDemoCategory(categoryId: string, draft: FinanceCategoryDraft) {
+    const category = categories.find(item => item.id === categoryId);
+    if (!category) throw new Error("Categoria não encontrada.");
+    const parent = categories.find(item => item.id === draft.parentId);
+    const name = parent ? makeFinanceSubcategoryName(parent.name, draft.name) : draft.name;
+    if (category.id.startsWith("demo-seed-") && category.name !== name)
+      throw new Error("Na demonstração, edite o nome das categorias que você criou.");
+    const children = categories.filter(item => item.type === category.type && splitFinanceCategoryName(item.name).parent === category.name && splitFinanceCategoryName(item.name).child);
+    if (children.length && parent) throw new Error("Mova as subcategorias primeiro.");
+    const next = [{...category, name, color: draft.color}, ...children.map(child => ({
+      ...child, name: makeFinanceSubcategoryName(name, splitFinanceCategoryName(child.name).child!),
+    }))];
+    if (next.some(item => categories.some(other => other.id !== item.id && other.type === item.type && other.name.toLowerCase() === item.name.toLowerCase())))
+      throw new Error("Já existe uma categoria com esse nome.");
+    setEditedCategories(current => ({...current, ...Object.fromEntries(next.map(item => [item.id, item]))}));
+  }
   return (
     <div className="space-y-4">
       <PageHeader
@@ -195,7 +212,7 @@ function DemoMovements() {
         description="Tudo que entrou pelo chat, WhatsApp, foto ou registro manual, com todos os detalhes."
         action={
           <div className="flex flex-wrap gap-2">
-            <FinanceCategoryDialog categories={categories} onSave={saveDemoCategory} />
+            <FinanceCategoryDialog categories={categories} onSave={saveDemoCategory} onEdit={editDemoCategory} />
             {cardPendingCents > 0 && !cardPaid && (
               <Button
                 type="button"

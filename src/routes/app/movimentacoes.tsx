@@ -59,7 +59,7 @@ import {
   type FinanceTransactionDetail,
 } from "@/lib/finance-dashboard.functions";
 import { markFinanceCardPaid } from "@/lib/finance-card-payment.functions";
-import { createFinanceCategory } from "@/lib/finance-categories.functions";
+import { createFinanceCategory, editFinanceCategory } from "@/lib/finance-categories.functions";
 import {
   canManageFinanceCategories,
   type FinanceCategoryDraft,
@@ -91,6 +91,7 @@ function TransactionsPage() {
   const list = useServerFn(listFinanceTransactions);
   const cancel = useServerFn(cancelFinanceTransaction);
   const createCategory = useServerFn(createFinanceCategory);
+  const editCategory = useServerFn(editFinanceCategory);
   const canManageCategories = canManageFinanceCategories(ctx.membership?.role);
   const [period, setPeriod] = useState<FinancePeriod>(() => resolveFinancePeriod("this_month"));
   const [data, setData] = useState<Payload | null>(null);
@@ -182,6 +183,12 @@ function TransactionsPage() {
               <FinanceCategoryDialog
                 categories={data.categories}
                 onSave={saveCategory}
+                onEdit={async (categoryId, draft) => {
+                  if (!companyId) throw new Error("Empresa não informada.");
+                  await editCategory({ data: { companyId, categoryId, ...draft } });
+                  window.dispatchEvent(new CustomEvent("marcia:finance-updated"));
+                  toast.success("Categoria atualizada.");
+                }}
                 trigger={
                   <Button type="button" size="sm" variant="outline" className="rounded-xl">
                     <Tags /> Categorias

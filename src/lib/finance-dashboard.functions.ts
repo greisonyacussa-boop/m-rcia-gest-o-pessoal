@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { addDays, daysBetween, isIsoDate, sanitizeRange, toIsoDate } from "./finance-period";
+import { addDays, daysBetween, isIsoDate, sanitizeRange, toIsoDate, previousFinancePeriod } from "./finance-period";
 import {
   calculateFinanceBalance,
   financeBalanceEntryFromRow,
@@ -37,6 +37,7 @@ export type FinanceDashboardSnapshot = {
     projectedCents: number;
     leftoverCents: number;
   };
+  comparison?: { period: { from: string; to: string }; receivedCents: number; spentCents: number; cardExpenseCents: number };
   forecast?: Array<{ days: number; date: string; incomeCents: number; expenseCents: number; cardCents?: number; undatedCardCents?: number; balanceCents: number }>;
   cashflow: Array<{
     date: string;
@@ -518,9 +519,12 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
             tone: "attention" as const,
           };
 
+    const comparisonPeriod = previousFinancePeriod({ from, to });
+    const previousBalance = calculateFinanceBalance(forecastRows.map(financeBalanceEntryFromRow), comparisonPeriod);
     return {
       month: budgetMonth,
       period: { from, to },
+      comparison: { period: comparisonPeriod, receivedCents: previousBalance.receivedCents, spentCents: previousBalance.spentCents, cardExpenseCents: previousBalance.cardExpenseCents },
       totals: {
         balanceCents,
         openingBalanceCents,

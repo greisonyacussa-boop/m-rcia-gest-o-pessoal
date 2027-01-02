@@ -36,8 +36,16 @@ export async function handleLocalWhatsapp(request: Request) {
   let data;
   try { data = JSON.parse(raw); } catch { return response("invalid", 400); }
   if (request.headers.get("x-marcia-local-check") === "1") {
-    return data?.instance === "MarciaFinance" && data?.phone === cfg.phone && data?.bot === cfg.bot
-      ? response("ready") : response("configuration_mismatch", 403);
+    if (data?.instance !== "MarciaFinance" || data?.phone !== cfg.phone || data?.bot !== cfg.bot)
+      return response("configuration_mismatch", 403);
+    if (data?.heartbeat === true) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { error } = await (supabaseAdmin as any).from("fin_local_worker_status").upsert({
+        company_id: cfg.companyId, last_seen_at: new Date().toISOString(),
+      });
+      if (error) return response("heartbeat_unavailable", 503);
+    }
+    return response("ready");
   }
   if (!data || data.instance !== "MarciaFinance" || data.phone !== cfg.phone || data.bot !== cfg.bot ||
       typeof data.id !== "string" || !/^[A-Za-z0-9_-]{6,150}$/.test(data.id))

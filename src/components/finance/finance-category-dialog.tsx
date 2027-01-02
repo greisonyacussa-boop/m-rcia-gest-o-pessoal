@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Plus, Tags } from "lucide-react";
+import { Pencil, Plus, Search, Tags } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -38,6 +38,7 @@ export type SaveFinanceCategory = (input: FinanceCategoryDraft) => Promise<Finan
 type FinanceCategoryDialogProps = {
   categories: readonly FinanceCategoryItem[];
   onSave: SaveFinanceCategory;
+  onEdit?: (categoryId: string, draft: FinanceCategoryDraft) => Promise<void>;
   trigger?: ReactNode;
   initialType?: FinanceCategoryType;
   fixedType?: FinanceCategoryType;
@@ -66,6 +67,7 @@ function typeLabel(type: string) {
 export function FinanceCategoryDialog({
   categories,
   onSave,
+  onEdit,
   trigger,
   initialType = "despesa",
   fixedType,
@@ -79,6 +81,10 @@ export function FinanceCategoryDialog({
   const [parentId, setParentId] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [editing, setEditing] = useState<FinanceCategoryItem | null>(null);
+  const [search, setSearch] = useState("");
+  const [catalogType, setCatalogType] = useState("all");
+  const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
   const sortedCategories = useMemo(
     () =>
@@ -91,15 +97,47 @@ export function FinanceCategoryDialog({
   );
 
   const roots = sortedCategories.filter(category => category.active !== false && !splitFinanceCategoryName(category.name).child);
-  const eligibleParents = roots.filter(category => category.type === (fixedType ?? type));
+  const eligibleParents = roots.filter(category => category.type === (fixedType ?? type) && category.id !== editing?.id);
   const selectedParent = eligibleParents.find(category => category.id === parentId);
   const childrenOf = (category: FinanceCategoryItem) => sortedCategories.filter(child =>
     child.type === category.type && splitFinanceCategoryName(child.name).child &&
     splitFinanceCategoryName(child.name).parent === category.name.trim().replace(/\s+/g, " ")
   );
 
+  const matchesSearch = (category: FinanceCategoryItem) => normalizeSearch(category.name).includes(normalizeSearch(search));
+  const listedRoots = sortedCategories.filter(category =>
+    (catalogType === "all" || category.type === catalogType) &&
+    (!splitFinanceCategoryName(category.name).child ||
+      !sortedCategories.some(root => root.type === category.type && root.name.trim().replace(/\s+/g, " ") === splitFinanceCategoryName(category.name).parent)) &&
+    (matchesSearch(category) || childrenOf(category).some(matchesSearch))
+  );
+
+  function beginEdit(category: FinanceCategoryItem) {
+    const path = splitFinanceCategoryName(category.name);
+    const parent = path.child ? roots.find(root => root.type === category.type && root.name.trim().replace(/\s+/g, " ") === path.parent) : null;
+    setEditing(category);
+    setName(path.child || category.name);
+    setParentId(parent?.id || "");
+    setType(category.type as FinanceCategoryType);
+    setColor(/^#[0-9a-f]{6}$/i.test(category.color) ? category.color.toUpperCase() : CATEGORY_COLORS[0]);
+    setFormError("");
+    document.getElementById("finance-category-name")?.scrollIntoView({ block: "nearest" });
+    document.getElementById("finance-category-name")?.focus();
+  }
+
+  function editButton(category: FinanceCategoryItem) {
+    if (!onEdit || category.active === false || !["receita", "despesa"].includes(category.type) || (fixedType && category.type !== fixedType)) return null;
+    return <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg"
+      onClick={() => beginEdit(category)} aria-label={`Editar ${category.name}`} title={`Editar ${category.name}`}>
+      <Pencil className="size-4" />
+    </Button>;
+  }
+
   useEffect(() => {
     if (!open) return;
+    setEditing(null);
+    setSearch("");
+    setCatalogType("all");
     setName("");
     setParentId("");
     setType(fixedType ?? initialType);
@@ -122,10 +160,11 @@ export function FinanceCategoryDialog({
         parentId: selectedParent?.id,
       });
       setSaving(true);
-      await onSave(draft);
+      if (editing && onEdit) await onEdit(editing.id, draft);
+      else await onSave(draft);
       setOpen(false);
     } catch (error: unknown) {
-      setFormError(error instanceof Error ? error.message : "Não foi possível criar a categoria.");
+      setFormError(error instanceof Error ? error.message : "Não foi possível salvar a categoria.");
     } finally {
       setSaving(false);
     }
@@ -151,22 +190,31 @@ export function FinanceCategoryDialog({
             <p className="mb-2 text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
               Catálogo atual
             </p>
-            {sortedCategories.length ? (
+            <div className="mb-3 flex flex-col gap-2 sm:flex-row">
+              <div className="relative flex-1"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
+                <Input value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar categoria ou subcategoria" className="h-10 pl-9 rounded-xl" aria-label="Buscar categorias" />
+              </div>
+              <Select value={catalogType} onValueChange={setCatalogType}>
+                <SelectTrigger className="h-10 w-full sm:w-32 rounded-xl" aria-label="Filtrar tipo"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="all">Todas</SelectItem><SelectItem value="receita">Entradas</SelectItem><SelectItem value="despesa">Saídas</SelectItem></SelectContent>
+              </Select>
+            </div>
+            {listedRoots.length ? (
               <div className="grid gap-2">
-                {sortedCategories.filter(category => !splitFinanceCategoryName(category.name).child ||
-                  !sortedCategories.some(root => root.type === category.type && root.name.trim().replace(/\s+/g, " ") === splitFinanceCategoryName(category.name).parent)
-                ).map((category) => (
+                {listedRoots.map((category) => (
                   <div key={category.id} className="rounded-xl border border-border/70 bg-background p-2.5">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: category.color }} aria-hidden="true" />
                       <span className="min-w-0 flex-1 text-sm font-semibold break-words">{category.name}</span>
                       <span className="shrink-0 text-[10px] font-bold uppercase text-muted-foreground">{typeLabel(category.type)}</span>
+                      {editButton(category)}
                       {category.active !== false && !splitFinanceCategoryName(category.name).child &&
                         (category.type === "receita" || category.type === "despesa") && (!fixedType || category.type === fixedType) && (
                         <Button type="button" size="icon" variant="outline" className="size-8 shrink-0 rounded-lg"
                           aria-label={`Adicionar subcategoria em ${category.name}`}
                           title={`Adicionar subcategoria em ${category.name}`}
                           onClick={() => {
+                            setEditing(null);
                             setType(category.type as FinanceCategoryType);
                             setParentId(category.id);
                             setColor(category.color || CATEGORY_COLORS[0]);
@@ -181,10 +229,11 @@ export function FinanceCategoryDialog({
                     </div>
                     {childrenOf(category).length > 0 && (
                       <div className="ml-1.5 mt-2 space-y-1.5 border-l border-border pl-4">
-                        {childrenOf(category).map(child => (
+                        {childrenOf(category).filter(child => matchesSearch(category) || matchesSearch(child)).map(child => (
                           <div key={child.id} className="flex items-center gap-2 text-xs">
                             <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: child.color }} />
-                            <span className="min-w-0 break-words">{splitFinanceCategoryName(child.name).child}</span>
+                            <span className="min-w-0 flex-1 break-words">{splitFinanceCategoryName(child.name).child}</span>
+                            {editButton(child)}
                           </div>
                         ))}
                       </div>
@@ -194,12 +243,16 @@ export function FinanceCategoryDialog({
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Nenhuma categoria personalizada ainda.
+                {categories.length ? "Nenhuma categoria encontrada." : "Nenhuma categoria personalizada ainda."}
               </p>
             )}
           </div>
 
           <form onSubmit={submit} className="order-1 space-y-3 rounded-xl border border-border bg-card p-3">
+            {editing && <div className="flex items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2">
+              <span className="text-sm font-semibold">Editando {editing.name}</span>
+              <Button type="button" variant="ghost" size="sm" onClick={() => { setEditing(null); setName(""); setParentId(""); setColor(CATEGORY_COLORS[0]); setFormError(""); }}>Cancelar</Button>
+            </div>}
             <div>
               <Label htmlFor="finance-category-parent">Categoria principal</Label>
               <Select value={parentId || "none"} onValueChange={value => {
@@ -209,13 +262,13 @@ export function FinanceCategoryDialog({
               }}>
                 <SelectTrigger id="finance-category-parent" className="mt-1 h-10 rounded-xl"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Nenhuma — criar categoria principal</SelectItem>
+                  <SelectItem value="none">Nenhuma — categoria principal</SelectItem>
                   {eligibleParents.map(category => <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <Label htmlFor="finance-category-name">{selectedParent ? "Nova subcategoria" : "Nova categoria"}</Label>
+              <Label htmlFor="finance-category-name">{editing ? "Nome" : selectedParent ? "Nova subcategoria" : "Nova categoria"}</Label>
               <Input
                 id="finance-category-name"
                 value={name}
@@ -232,9 +285,9 @@ export function FinanceCategoryDialog({
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <Label htmlFor="finance-category-type">Tipo</Label>
-                {fixedType ? (
+                {fixedType || editing ? (
                   <div className="mt-1 flex h-10 items-center rounded-xl border border-border bg-muted/30 px-3 text-sm font-bold">
-                    {typeLabel(fixedType)}
+                    {typeLabel(fixedType ?? type)}
                   </div>
                 ) : (
                   <Select
@@ -296,12 +349,13 @@ export function FinanceCategoryDialog({
               </p>
             ) : null}
 
+            {editing && <p className="text-xs text-muted-foreground">Os lançamentos mantêm suas categorias e valores. Categorias padrão permitem editar somente a cor.</p>}
             <Button
               type="submit"
               disabled={saving}
               className="h-10 w-full rounded-xl bg-[color:var(--brand)]"
             >
-              <Plus /> {saving ? "Salvando…" : selectedParent ? "Salvar subcategoria" : "Salvar categoria"}
+              {editing ? <Pencil /> : <Plus />} {saving ? "Salvando…" : editing ? "Salvar alterações" : selectedParent ? "Salvar subcategoria" : "Salvar categoria"}
             </Button>
           </form>
         </div>

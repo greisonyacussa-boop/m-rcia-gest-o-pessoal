@@ -30,6 +30,7 @@ import {
 import { brandedRouteHead } from "@/config/brand";
 import { trialDaysLeft } from "@/lib/tenant";
 import { listAuditLog, exportLgpd } from "@/lib/security.functions";
+import { exportFinanceData } from "@/lib/finance-export.functions";
 import { patchCachedAppCompany } from "@/lib/app-access-cache";
 import { PageHeader } from "@/components/marcia/page-kit";
 import { useBrand } from "@/contexts/brand-context";
@@ -553,6 +554,9 @@ function ChannelCard({
 function SegurancaTab() {
   const fetchLog = useServerFn(listAuditLog);
   const fetchExport = useServerFn(exportLgpd);
+  const fetchFinanceExport = useServerFn(exportFinanceData);
+  const companyId = Route.useRouteContext().company?.id;
+  const [exportingFinance, setExportingFinance] = useState(false);
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -590,8 +594,43 @@ function SegurancaTab() {
     }
   }
 
+  async function baixarFinanceiro() {
+    if (!companyId) return;
+    setExportingFinance(true);
+    try {
+      const data = await fetchFinanceExport({ data: { companyId } });
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `marcia-financeiro-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success("Exportação financeira pronta.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível exportar os dados financeiros.");
+    } finally {
+      setExportingFinance(false);
+    }
+  }
+
   return (
     <div className="space-y-4 max-w-4xl">
+      <Card className="p-5 space-y-3">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h2 className="font-semibold flex items-center gap-2"><Download className="size-4" /> Cópia dos dados financeiros</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Baixe seus lançamentos, categorias, contas, cartões, orçamentos, metas e investimentos em JSON. Guarde o arquivo em local seguro.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Exportação para consulta; não inclui credenciais, comprovantes anexos nem restauração automática.</p>
+          </div>
+          <Button onClick={() => void baixarFinanceiro()} disabled={exportingFinance || !companyId}>
+            {exportingFinance ? <Loader2 className="size-4 mr-1.5 animate-spin" /> : <Download className="size-4 mr-1.5" />}
+            Baixar dados financeiros
+          </Button>
+        </div>
+      </Card>
+
       <Card className="p-5 space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
@@ -616,7 +655,7 @@ function SegurancaTab() {
               <Download className="size-4" /> Exportação LGPD
             </h2>
             <p className="text-sm text-muted-foreground">
-              Baixe um JSON com todos os dados da sua empresa armazenados aqui.
+              Baixe uma cópia dos dados administrativos e operacionais da sua conta.
             </p>
           </div>
           <Button onClick={baixarExport} disabled={exporting}>

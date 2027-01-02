@@ -36,6 +36,7 @@ type ChannelState = {
   phone: string | null;
   status: string;
   lastError: string | null;
+  lastSeenAt?: string | null;
 };
 
 function normalizePhoneForLink(value?: string | null) {
@@ -214,7 +215,7 @@ function ConexaoPage() {
                 <Loader2 className="animate-spin" /> Conferindo
               </Badge>
             ) : channel.provider === "local" ? (
-              <Badge variant="outline">Worker local configurado</Badge>
+              <Badge variant="outline">{channel.connected ? "Worker · sinal recente" : "Worker · sem sinal recente"}</Badge>
             ) : channel.connected ? (
               <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
                 <CheckCircle2 /> Online
@@ -228,7 +229,12 @@ function ConexaoPage() {
         </div>
 
         <div className="p-6 sm:p-7">
-          {channel.provider === "local" && <p className="mb-4 text-sm text-muted-foreground">Modo Evolution local: mantenha o worker do seu PC ativo. A autorização abaixo não indica que o PC está online.</p>}
+          {channel.provider === "local" && <div className="mb-4 rounded-xl border border-border p-3 text-sm text-muted-foreground">
+            <p>Evolution local · {channel.connected ? "último sinal confirmado nos últimos 12 minutos" : "aguardando sinal do worker do PC"}.</p>
+            {channel.lastSeenAt && <p>Último sinal: {new Date(channel.lastSeenAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</p>}
+            <p className="mt-1 text-xs">Atualize o worker para habilitar o monitoramento. A autorização não garante conexão permanente.</p>
+            <a href="/marcia-whatsapp-worker.py" download className="mt-1 inline-block font-semibold text-[color:var(--brand-text)] underline">Baixar worker atualizado</a>
+          </div>}
           {!channel.connected && channel.provider !== "local" ? (
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
               <b>O WhatsApp ainda está sendo preparado pela plataforma.</b>

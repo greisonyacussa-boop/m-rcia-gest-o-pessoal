@@ -52,7 +52,12 @@ export const getFinanceWhatsappChannel = createServerFn({ method: "POST" })
     const { localWhatsappConfig } = await import("./local-whatsapp.server");
     const local = localWhatsappConfig();
     if (!result.data?.active_provider && local?.companyId === data.companyId) {
-      return { connected: false, provider: "local", phone: "+" + local.bot, status: "local_configured", lastError: null };
+      const heartbeat = await (supabaseAdmin as any).from("fin_local_worker_status")
+        .select("last_seen_at").eq("company_id", data.companyId).maybeSingle();
+      const lastSeenAt: string | null = heartbeat.error ? null : heartbeat.data?.last_seen_at || null;
+      const recent = Boolean(lastSeenAt && Date.now() - Date.parse(lastSeenAt) < 12 * 60_000);
+      return { connected: recent, provider: "local", phone: "+" + local.bot,
+        status: recent ? "local_online" : "local_configured", lastError: null, lastSeenAt };
     }
     return {
       connected,

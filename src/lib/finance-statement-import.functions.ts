@@ -5,7 +5,7 @@ import { financeCardTransactionMetadata } from "./finance-balance";
 import { buildLearnedFinanceCategories } from "./finance-local-parse";
 import { resolveUnifiedCategoryId } from "./finance-category-aliases";
 import { isIsoDate } from "./finance-period";
-import { cardStatementExclusions, isStatementCardPayment, cleanStatementDescription, statementImportKey, statementImportKeyBatches, reconcileStatementRows, type ExistingFinanceEntry, type StatementKind } from "./finance-statement-import";
+import { cardStatementExclusions, isStatementCardPayment, cleanStatementDescription, statementImportKey, statementDedupePayload, statementImportKeyBatches, reconcileStatementRows, type ExistingFinanceEntry, type StatementKind } from "./finance-statement-import";
 
 /**
  * Importação de extrato OFX/CSV: prepara a revisão (categorias,
@@ -13,7 +13,7 @@ import { cardStatementExclusions, isStatementCardPayment, cleanStatementDescript
  * salva só as linhas confirmadas na revisão. Conta e cartão separados:
  * cartão entra como gasto de cartão, fora do saldo até a quitação;
  * pagamento de fatura na conta não vira despesa nova (não duplica).
- * Sem SQL novo: a chave de importação vai em metadata.import_key.
+ * Chave histórica + impressão digital v2 com unicidade no banco.
  */
 
 async function authorize(context: any, companyId: string) {
@@ -32,7 +32,7 @@ function existingEntry(row: any): ExistingFinanceEntry {
     id: row.id, date: String(row.competencia).slice(0,10), paidDate: row.pago_em ? String(row.pago_em).slice(0,10) : null,
     amountCents: Number(row.valor_cents || 0), type: row.tipo, description: row.descricao,
     originalDescription: row.metadata?.merchant_original || null, importKey: row.metadata?.import_key || null,
-    accountId: row.conta_id, kind, status: row.status,
+    accountId: row.conta_id, sourceAccountId: row.metadata?.import_source_account_id || null, kind, status: row.status,
     transactionDate: row.metadata?.statement_transaction_date || (row.ocorrido_em ? String(row.ocorrido_em).slice(0,10) : null),
     sourceCardLast4: row.metadata?.statement_card_last4 || null,
   };
@@ -227,6 +227,11 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
 
     // Reimportar o mesmo arquivo não duplica: chave em metadata.
     const keys = data.rows.map((row) => statementImportKey(data.kind, row));
+    // SHA-256 keeps the indexed key bounded even when bank IDs/descriptions are long.
+    const dedupeKeys = await Promise.all(data.rows.map(async row => {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(statementDedupePayload(data.kind, data.accountId, row)));
+      return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+    }));
     const dates = data.rows.flatMap(row => row.invoiceDate ? [row.date, row.invoiceDate] : [row.date]).sort();
     const existing = await readExistingStatementRows(db, data.companyId, dates[0], dates[dates.length - 1]);
     const byId = new Map(existing.map(entry => [entry.id, entry]));
@@ -278,9 +283,12 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
             channel: "importacao_extrato",
             import_kind: data.kind,
             import_key: importKey,
+            import_dedupe_v2: dedupeKeys[index],
+            import_source_account_id: isCard ? null : data.accountId,
             bank_id: row.bankId || null,
             import_batch: batchId,
             merchant_original: cleanStatementDescription(row.description),
+            ...(isCard && row.sourceCardLast4 ? { statement_card_last4: row.sourceCardLast4 } : {}),
             ...(isCard && row.invoiceDate ? {
               statement_invoice_date: row.invoiceDate,
               statement_purchase_date: row.purchaseDate || row.date,
@@ -305,6 +313,7 @@ export const importFinanceStatement = createServerFn({ method: "POST" })
 
     if (inserts.length > 0) {
       const { error } = await db.from("fin_lancamento").insert(inserts);
+      if (error?.code === "23505") throw new Error("Outro lançamento igual foi salvo durante a importação. Nenhuma linha deste lote foi gravada. Reabra a revisão para conferir e tente novamente.");
       if (error) { console.error("[statement-import] Inserção", {code: error.code || "unknown", rows: inserts.length}); throw new Error("Não foi possível confirmar o salvamento. Consulte o histórico, confira as categorias e tente novamente."); }
     }
     return {

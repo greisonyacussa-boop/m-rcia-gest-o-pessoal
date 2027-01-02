@@ -65,6 +65,7 @@ export type ExistingFinanceEntry = {
   id?: string;
   paidDate?: string | null;
   accountId?: string | null;
+  sourceAccountId?: string | null;
   kind?: StatementKind | null;
   status?: string | null;
   originalDescription?: string | null;
@@ -315,6 +316,11 @@ export function statementImportKey(kind: StatementKind, row: {
   return `extrato:${kind}:${row.date}:${row.type}:${row.amountCents}:${financeCategoryLearningKey(row.description ? cleanStatementDescription(row.description) : row.cleanDescription)}`;
 }
 
+/** Stable source scope is independent of subsequent edits or card settlement. */
+export function statementDedupePayload(kind: StatementKind, accountId: string | null | undefined, row: Parameters<typeof statementImportKey>[1]): string {
+  return JSON.stringify([kind, kind === "conta" ? accountId || null : row.sourceCardLast4 || null, statementImportKey(kind, row)]);
+}
+
 /** Normalize statement prefixes for matching, without changing historical import keys. */
 export function statementMerchantKey(value: string): string {
   return financeCategoryLearningKey(fold(cleanStatementDescription(value.replace(/\s*[-–—]?\s*\bparcela(?:\s*\d{1,2}\s*\/\s*\d{1,2})?\b/gi, "")))
@@ -371,7 +377,7 @@ export function statementImportKeyBatches(keys: readonly string[], maxEncodedCha
 export function reconcileStatementRows(rows: readonly ReconcileRow[], existing: readonly ExistingFinanceEntry[], kind: StatementKind, accountId?: string | null): Match[] {
   const eligible = existing.filter(entry => entry.status !== "cancelado" &&
     (!entry.kind || entry.kind === kind) &&
-    (kind !== "conta" || !accountId || !entry.accountId || entry.accountId === accountId));
+    (kind !== "conta" || !accountId || !(entry.sourceAccountId || entry.accountId) || (entry.sourceAccountId || entry.accountId) === accountId));
   const matches: Match[] = rows.map(() => ({ duplicate: false, duplicateReason: null, duplicateKind: undefined, matchedEntryId: null, matchedDescription: null, matchedDate: null }));
   const used = new Set<number>();
   const seen = new Set<string>();
@@ -384,12 +390,14 @@ export function reconcileStatementRows(rows: readonly ReconcileRow[], existing: 
   // Stable import keys take precedence, even if a pre-existing record was renamed.
   rows.forEach((row, i) => {
     if (row.isCardBillPayment) return;
-    if (seen.has(keys[i])) {
+    const scopeKey = statementDedupePayload(kind, accountId, row);
+    if (seen.has(scopeKey)) {
       matches[i] = { duplicate: true, duplicateReason: "Mesma chave no arquivo — conferir", duplicateKind: "file" };
       return;
     }
-    seen.add(keys[i]);
-    const hit = eligible.findIndex(entry => entry.importKey === keys[i]);
+    seen.add(scopeKey);
+    const hit = eligible.findIndex(entry => entry.importKey === keys[i] &&
+      (!row.sourceCardLast4 || !entry.sourceCardLast4 || row.sourceCardLast4 === entry.sourceCardLast4));
     if (hit >= 0) mark(i, hit, "imported", "Já importado anteriormente");
   });
   const sameTransaction = (row: ReconcileRow, entry: ExistingFinanceEntry) =>
