@@ -520,7 +520,7 @@ function Bubble({
   categoryType?: "receita" | "despesa";
   canManageCategories?: boolean;
   onPickCategory?: (categoryId: string) => Promise<void>;
-  onCreateCategory?: (input: { name: string; color: string }) => Promise<FinanceChatCategoryOption>;
+  onCreateCategory?: (input: { name: string; color: string; parentId?: string }) => Promise<FinanceChatCategoryOption>;
 }) {
   const mine = message.role === "user";
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -668,6 +668,7 @@ function Bubble({
                             const created = await onCreateCategory({
                               name: draft.name,
                               color: draft.color,
+                              parentId: draft.parentId,
                             });
                             await onPickCategory?.(created.id);
                             setPickerOpen(false);

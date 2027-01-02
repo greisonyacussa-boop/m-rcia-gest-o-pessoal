@@ -21,7 +21,7 @@ import {
   buildDemoTransactions,
 } from "@/lib/finance-demo-data";
 import { resolveFinancePeriod, toIsoDate, type FinancePeriod } from "@/lib/finance-period";
-import type { FinanceCategoryDraft } from "@/lib/finance-category-rules";
+import { makeFinanceSubcategoryName, type FinanceCategoryDraft } from "@/lib/finance-category-rules";
 
 const links = financeLinks("demo");
 
@@ -157,11 +157,11 @@ function DemoMovements() {
     const byName = new Map<string, FinanceCategoryItem>();
     for (const transaction of transactions) {
       if (!transaction.category) continue;
-      byName.set(transaction.category, {
-        id: `demo-seed-${transaction.category}`,
+      byName.set(`${transaction.type}:${transaction.category}`, {
+        id: `demo-seed-${transaction.type}-${transaction.category}`,
         name: transaction.category,
         color: transaction.categoryColor || "#94A3B8",
-        type: "ambos",
+        type: transaction.type,
       });
     }
     return [...byName.values(), ...customCategories];
@@ -171,7 +171,9 @@ function DemoMovements() {
     [transactions, period],
   );
   async function saveDemoCategory(draft: FinanceCategoryDraft): Promise<FinanceCategoryItem> {
-    const normalizedName = draft.name.toLocaleLowerCase("pt-BR");
+    const parent = categories.find(category => category.id === draft.parentId);
+    const name = parent ? makeFinanceSubcategoryName(parent.name, draft.name) : draft.name;
+    const normalizedName = name.toLocaleLowerCase("pt-BR");
     if (
       categories.some(
         (category) =>
@@ -181,7 +183,7 @@ function DemoMovements() {
     ) {
       throw new Error("Já existe uma categoria com esse nome nesta demonstração.");
     }
-    const created = { id: `demo-category-${draft.type}-${Date.now()}`, ...draft };
+    const created = { ...draft, name, id: `demo-category-${draft.type}-${Date.now()}` };
     setCustomCategories((current) => [...current, created]);
     return created;
   }

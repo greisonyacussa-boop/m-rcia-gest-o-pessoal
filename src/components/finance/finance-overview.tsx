@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import type { FinanceDashboardSnapshot } from "@/lib/finance-dashboard.functions";
 import { PAYMENT_METHOD_LABELS, formatPeriodLabel, type FinancePeriod } from "@/lib/finance-period";
 import { OTHERS_CATEGORY_ID, groupCategorySpendingForChart } from "@/lib/finance-category-spending";
+import { splitFinanceCategoryName } from "@/lib/finance-category-rules";
 import { PeriodFilter } from "./period-filter";
 import { CategoryAssignSelect } from "./category-assign-select";
 import type { FinanceLinks } from "./finance-links";
@@ -695,6 +696,18 @@ function Categories({ data, companyId, onCategorySaved }: { data: FinanceOvervie
             {money(selected.amountCents)}
           </strong>
         </div>
+        {!isOthers && selected.items.some(item => splitFinanceCategoryName(item.categoryName).child) && (
+          <div className="mt-3 space-y-1 rounded-xl border border-border p-3">
+            <p className="text-xs font-bold text-muted-foreground">Subcategorias</p>
+            {Array.from(selected.items.reduce((totals, item) => {
+              const name = splitFinanceCategoryName(item.categoryName).child || "Sem subcategoria";
+              totals.set(name, (totals.get(name) || 0) + item.amountCents);
+              return totals;
+            }, new Map<string, number>())).sort((a,b) => b[1]-a[1]).map(([name, amount]) => (
+              <div key={name} className="flex justify-between gap-2 text-xs"><span>{name}</span><strong className="tabular-nums">{money(amount)}</strong></div>
+            ))}
+          </div>
+        )}
         <div className="mt-3 max-h-72 space-y-1 overflow-y-auto pr-1">
           {selected.items.map((item) => (
             <div
@@ -708,7 +721,7 @@ function Categories({ data, companyId, onCategorySaved }: { data: FinanceOvervie
                     day: "2-digit",
                     month: "short",
                   })}
-                  {isOthers ? ` · ${item.categoryName}` : ""}
+                  {isOthers || splitFinanceCategoryName(item.categoryName).child ? ` · ${item.categoryName}` : ""}
                   {" · "}
                   {item.paymentMethod
                     ? PAYMENT_METHOD_LABELS[item.paymentMethod] || item.paymentMethod

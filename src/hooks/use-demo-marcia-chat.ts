@@ -15,7 +15,7 @@ import {
   foldCategoryName,
   parseFinanceCategoryCorrection,
 } from "@/lib/finance-category-confirmation";
-import { validateFinanceCategoryDraft } from "@/lib/finance-category-rules";
+import { makeFinanceSubcategoryName, splitFinanceCategoryName, validateFinanceCategoryDraft } from "@/lib/finance-category-rules";
 import { financePaymentMethodLabelFromText } from "@/lib/finance-payment-method";
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -236,23 +236,26 @@ export function useDemoMarciaChat(
   );
 
   const createCategory = useCallback(
-    async (input: { name: string; color: string }): Promise<FinanceChatCategoryOption> => {
+    async (input: { name: string; color: string; parentId?: string }): Promise<FinanceChatCategoryOption> => {
       const type = draftTypeRef.current;
       const validated = validateFinanceCategoryDraft({
         name: input.name,
         type,
         color: input.color,
       });
+      const parent = categories.find(category => category.id === input.parentId && category.type === type && !splitFinanceCategoryName(category.name).child);
+      if (input.parentId && !parent) throw new Error("Categoria principal inválida.");
+      const name = parent ? makeFinanceSubcategoryName(parent.name, validated.name) : validated.name;
       if (
         categories.some(
           (row) =>
-            row.type === type && foldCategoryName(row.name) === foldCategoryName(validated.name),
+            row.type === type && foldCategoryName(row.name) === foldCategoryName(name),
         )
       )
         throw new Error("Já existe uma categoria com esse nome nesta demonstração.");
       const created: FinanceChatCategoryOption = {
         id: `demo-category-${type}-${Date.now()}`,
-        name: validated.name,
+        name,
         color: validated.color,
         type: validated.type,
       };

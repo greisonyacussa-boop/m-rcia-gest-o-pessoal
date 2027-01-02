@@ -16,7 +16,7 @@ import {
 } from "./finance-balance";
 import { buildCategorySpending } from "./finance-category-spending";
 import { financeCategoryLearningKey } from "./finance-local-parse";
-import { resolveUnifiedCategoryId } from "./finance-category-aliases";
+import { financeCategoryGroupName, foldCategoryName, resolveUnifiedCategoryId } from "./finance-category-aliases";
 import { nextRecurrenceDate } from "./finance-recurrence";
 
 export type FinanceDashboardSnapshot = {
@@ -421,9 +421,12 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
       }),
       { from, to },
     );
-    const categorySpend = new Map(
-      categorySpending.categories.map((category) => [category.id, category.amountCents] as const),
-    );
+    const categorySpend = new Map<string, number>();
+    for (const group of categorySpending.categories) {
+      for (const item of group.items) {
+        categorySpend.set(item.categoryId, (categorySpend.get(item.categoryId) || 0) + item.amountCents);
+      }
+    }
     const categoryTotalSpendCents = categorySpending.totalCents;
     const cardPendingCents = forecastRows.reduce(
       (total: number, row: any) =>
@@ -475,7 +478,11 @@ export const getFinanceDashboard = createServerFn({ method: "POST" })
 
     const budgetList = (budgets.data || []).map((row: any) => {
       const category = categoryById.get(row.categoria_id) as any;
-      const spent = categorySpend.get(row.categoria_id) || 0;
+      const spent = category?.nome && !category.nome.includes(" › ")
+        ? categorySpending.categories.filter(group =>
+            foldCategoryName(group.name) === foldCategoryName(financeCategoryGroupName(category.nome))
+          ).reduce((sum, group) => sum + group.amountCents, 0)
+        : categorySpend.get(row.categoria_id) || 0;
       const limit = cents(row.limite_cents);
       return {
         id: row.id,

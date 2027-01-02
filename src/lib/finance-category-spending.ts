@@ -10,7 +10,7 @@
 // A aba Cartão usa a mesma regra e o mês selecionado por padrão; o
 // histórico completo só aparece quando "Todos os meses" é escolhido.
 
-import { foldCategoryName, unifiedCategoryName } from "./finance-category-aliases";
+import { financeCategoryGroupName, financeCategoryGroupId, financeCategoryHierarchyRoots } from "./finance-category-aliases";
 
 export type FinanceCardSettlement = "pending" | "paid" | null;
 
@@ -144,6 +144,7 @@ export function buildCategorySpending(
   period: { from: string; to: string },
 ): { totalCents: number; categories: FinanceCategorySpending[] } {
   const byId = new Map<string, FinanceCategorySpending>();
+  const roots = financeCategoryHierarchyRoots(entries.map(entry => entry.categoryName));
   for (const entry of entries) {
     if (!isCountedCategoryExpense(entry)) continue;
     const date = entry.date.slice(0, 10);
@@ -153,11 +154,8 @@ export function buildCategorySpending(
     // Categorias parecidas juntas na exibição (Combustível/Automóvel ->
     // Transporte, Alimentação/mercado -> Mercado; iFood separado).
     // Lançamento antigo não é migrado nem apagado.
-    const name = entry.categoryId ? unifiedCategoryName(originalName) : originalName;
-    const id =
-      entry.categoryId && (name === "Transporte" || name === "Mercado")
-        ? `unified:${foldCategoryName(name)}`
-        : originalId;
+    const name = entry.categoryId ? financeCategoryGroupName(originalName) : originalName;
+    const id = entry.categoryId ? financeCategoryGroupId(originalName, originalId, roots) : originalId;
     const color = entry.categoryColor || "#94A3B8";
     let category = byId.get(id);
     if (!category) {
@@ -252,17 +250,14 @@ export function buildCategoryTotalsForMonth(
   entries: readonly FinanceCategoryMonthEntry[],
   month: string,
 ): Array<{ id: string; name: string; color: string; amountCents: number; count: number }> {
+  const roots = financeCategoryHierarchyRoots(entries.map(entry => entry.categoryName));
   const totals = new Map<string, { id: string; name: string; color: string; amountCents: number; count: number }>();
   for (const entry of entries) {
     if (month !== "all" && entry.date.slice(0, 7) !== month) continue;
-    const name =
-      entry.categoryId && entry.categoryId !== UNCATEGORIZED_ID
-        ? unifiedCategoryName(entry.categoryName)
-        : entry.categoryName;
-    const id =
-      name === "Transporte" || name === "Mercado"
-        ? `unified:${foldCategoryName(name)}`
-        : entry.categoryId;
+    const name = entry.categoryId && entry.categoryId !== UNCATEGORIZED_ID
+      ? financeCategoryGroupName(entry.categoryName) : entry.categoryName;
+    const id = entry.categoryId === UNCATEGORIZED_ID ? entry.categoryId
+      : financeCategoryGroupId(entry.categoryName, entry.categoryId, roots);
     const current = totals.get(id) || {
       id, name, color: entry.categoryColor, amountCents: 0, count: 0,
     };

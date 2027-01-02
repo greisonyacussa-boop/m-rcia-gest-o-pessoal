@@ -56,7 +56,7 @@ export type MarciaChatController = {
   /** Troca a categoria do pedido pendente sem registrar nada. */
   pickCategory?: (categoryId: string) => Promise<void>;
   /** Cria a categoria (fluxo validado no servidor; local na demonstração) e a devolve para uso imediato. */
-  createCategory?: (input: { name: string; color: string }) => Promise<FinanceChatCategoryOption>;
+  createCategory?: (input: { name: string; color: string; parentId?: string }) => Promise<FinanceChatCategoryOption>;
 };
 
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;

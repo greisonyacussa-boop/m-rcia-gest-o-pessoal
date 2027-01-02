@@ -8,6 +8,8 @@
 // lançamento antigo é migrado ou apagado por este mapa. Migrar os
 // lançamentos antigos em massa exige prévia + backup + confirmação.
 
+import { splitFinanceCategoryName } from "./finance-category-rules";
+
 export function foldCategoryName(name: string): string {
   return String(name || "")
     .normalize("NFD")
@@ -20,6 +22,7 @@ export function foldCategoryName(name: string): string {
 /** Nome unificado da categoria, ou o próprio nome quando não há junção. */
 export function unifiedCategoryName(name: string | null | undefined): string {
   const original = String(name || "").trim();
+  if (splitFinanceCategoryName(original).child) return original;
   const folded = foldCategoryName(original);
   if (!folded) return original;
   // iFood/lanche nunca junta com Mercado/Alimentação.
@@ -101,4 +104,27 @@ export function unifiedCategoryOptions<T extends FinanceCategoryRef>(
     seen.add(key);
     return true;
   });
+}
+
+/** Group only for reporting; selection and learning retain the actual child ID. */
+export function financeCategoryGroupName(name: string): string {
+  return unifiedCategoryName(splitFinanceCategoryName(name).parent);
+}
+
+export function financeCategoryHierarchyRoots(names: readonly (string | null | undefined)[]): Set<string> {
+  return new Set(names.filter((name): name is string => !!name && !!splitFinanceCategoryName(name).child)
+    .map(name => foldCategoryName(financeCategoryGroupName(name))));
+}
+
+export function financeCategoryGroupId(name: string, id: string, hierarchyRoots: ReadonlySet<string>): string {
+  const group = financeCategoryGroupName(name);
+  const folded = foldCategoryName(group);
+  return group === "Transporte" || group === "Mercado" || hierarchyRoots.has(folded)
+    ? `unified:${folded}` : id;
+}
+
+export function financeCategoryMatchesFilter(name: string, filter: string): boolean {
+  if (name === filter) return true;
+  if (splitFinanceCategoryName(filter).child) return false;
+  return foldCategoryName(financeCategoryGroupName(name)) === foldCategoryName(financeCategoryGroupName(filter));
 }

@@ -3,6 +3,7 @@ export type FinanceCategoryType = (typeof FINANCE_CATEGORY_TYPES)[number];
 
 export type FinanceCategoryInput = {
   companyId: string;
+  parentId?: string;
   name: string;
   type: FinanceCategoryType;
   color: string;
@@ -20,6 +21,26 @@ export type FinanceCategoryCandidate = {
 const COMPANY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 export const FINANCE_CATEGORY_NAME_MAX_LENGTH = 60;
+export const FINANCE_SUBCATEGORY_SEPARATOR = " › ";
+
+/** Existing categories retain their IDs; a child is a distinct selectable category. */
+export function splitFinanceCategoryName(name: string): { parent: string; child: string | null } {
+  const parts = name.split(FINANCE_SUBCATEGORY_SEPARATOR);
+  return parts.length === 2 && parts[0].trim() && parts[1].trim()
+    ? { parent: parts[0].trim(), child: parts[1].trim() }
+    : { parent: name, child: null };
+}
+
+export function makeFinanceSubcategoryName(parent: string, child: string): string {
+  const root = normalizeFinanceCategoryName(parent);
+  const leaf = normalizeFinanceCategoryName(child);
+  if (!root || !leaf || root.includes("›") || leaf.includes("›"))
+    throw new Error("Escolha uma categoria principal e informe um nome válido.");
+  const name = root + FINANCE_SUBCATEGORY_SEPARATOR + leaf;
+  if (name.length > FINANCE_CATEGORY_NAME_MAX_LENGTH)
+    throw new Error("O nome completo da categoria e subcategoria deve ter até 60 caracteres.");
+  return name;
+}
 
 export function isFinanceCompanyId(value: unknown): value is string {
   return typeof value === "string" && COMPANY_ID_PATTERN.test(value.trim());
@@ -43,6 +64,7 @@ export function isFinanceCategoryType(value: unknown): value is FinanceCategoryT
 }
 
 export type FinanceCategoryDraft = {
+  parentId?: string;
   name: string;
   type: FinanceCategoryType;
   color: string;
@@ -52,6 +74,7 @@ export function validateFinanceCategoryDraft(input: {
   name?: unknown;
   type?: unknown;
   color?: unknown;
+  parentId?: unknown;
 }): FinanceCategoryDraft {
   const name = normalizeFinanceCategoryName(input?.name);
   if (!name) throw new Error("Informe o nome da categoria.");
@@ -67,7 +90,9 @@ export function validateFinanceCategoryDraft(input: {
   const color = normalizeFinanceCategoryColor(input?.color);
   if (!COLOR_PATTERN.test(color)) throw new Error("Escolha uma cor válida no formato #RRGGBB.");
 
-  return { name, type, color };
+  if (name.includes("›")) throw new Error("Use o seletor de categoria principal para criar uma subcategoria.");
+  const parentId = String(input?.parentId ?? "").trim();
+  return { name, type, color, ...(parentId ? { parentId } : {}) };
 }
 
 export function validateFinanceCategoryInput(input: {
@@ -75,10 +100,13 @@ export function validateFinanceCategoryInput(input: {
   name?: unknown;
   type?: unknown;
   color?: unknown;
+  parentId?: unknown;
 }): FinanceCategoryInput {
   const companyId = String(input?.companyId ?? "").trim();
   if (!isFinanceCompanyId(companyId)) throw new Error("Empresa inválida.");
-  return { companyId, ...validateFinanceCategoryDraft(input) };
+  const draft = validateFinanceCategoryDraft(input);
+  if (draft.parentId && !isFinanceCompanyId(draft.parentId)) throw new Error("Categoria principal inválida.");
+  return { companyId, ...draft };
 }
 
 function categoryCompanyId(row: FinanceCategoryCandidate): string | null {

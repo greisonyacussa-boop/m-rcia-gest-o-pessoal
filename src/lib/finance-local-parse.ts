@@ -14,6 +14,9 @@
  * produziria, e o cartão de confirmação continua obrigatório.
  */
 
+import { splitFinanceCategoryName } from "./finance-category-rules";
+import { financeCategoryGroupName } from "./finance-category-aliases";
+
 export type LocalFinanceCategory = {
   id: string;
   name: string;
@@ -375,6 +378,36 @@ function resolveLocalCategory(
       if (category) return category;
     }
   }
+  // Subcategorias: prioriza o nome específico quando citado ou um
+  // exemplo de transporte inequívoco. Nunca escolhe entre duas possíveis.
+  const children = categories.filter(row => row.type === type && splitFinanceCategoryName(row.name).child);
+  const containsName = (name: string) => {
+    const folded = fold(name).trim();
+    const escaped = folded.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return folded.length >= 4 && new RegExp(`\\b${escaped}\\b`).test(text);
+  };
+  const specific = children.filter(row => {
+    const { parent, child } = splitFinanceCategoryName(row.name);
+    if (containsName(child!)) return true;
+    if (financeCategoryGroupName(parent) !== "Transporte") return false;
+    const name = fold(child!);
+    return (/(combustivel|gasolina|abastecimento)/.test(name) && /\b(gasolina|etanol|diesel|combustivel|abastecimento|posto)\b/.test(text)) ||
+      (/(manutencao|oficina|revisao)/.test(name) && /\b(manutencao|oficina|revisao|mecanico|pneu|troca de oleo)\b/.test(text)) ||
+      (/(pedagio)/.test(name) && /\bpedagio\b/.test(text)) ||
+      (/(estacionamento)/.test(name) && /\bestacionamento\b/.test(text));
+  });
+  if (specific.length) {
+    if (specific.length !== 1) return null;
+    // Evita classificar automaticamente uma frase com dois tipos de gasto.
+    const { parent, child } = splitFinanceCategoryName(specific[0].name);
+    const unrelated = categories.some(row => row.type === type &&
+      !splitFinanceCategoryName(row.name).child &&
+      financeCategoryGroupName(row.name) !== financeCategoryGroupName(parent) &&
+      fold(row.name) !== fold(child!) && containsName(row.name));
+    return unrelated ? null : specific[0];
+  }
+  // Sem indicação específica, não escolher uma subcategoria arbitrária.
+  categories = categories.filter(row => !splitFinanceCategoryName(row.name).child);
   // 2) Categoria personalizada do usuário com o nome citado na frase
   // vence o mapa genérico. Relato 26/12/2026: no painel do dono,
   // Alimentação é só mercado e existe categoria "Ifood" para lanche —

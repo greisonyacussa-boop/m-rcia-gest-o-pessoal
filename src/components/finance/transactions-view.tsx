@@ -26,6 +26,8 @@ import {
   toIsoDate,
   type FinancePeriod,
 } from "@/lib/finance-period";
+import { financeCategoryMatchesFilter } from "@/lib/finance-category-aliases";
+import { splitFinanceCategoryName } from "@/lib/finance-category-rules";
 import { PeriodFilter } from "./period-filter";
 import { money } from "./finance-overview";
 
@@ -44,7 +46,7 @@ export function filterTransactions(items: FinanceTransactionDetail[], filters: F
     .replace(/[\u0300-\u036f]/g, "");
   return items.filter((item) => {
     if (filters.type !== "all" && item.type !== filters.type) return false;
-    if (filters.category !== "all" && (item.category || "Sem categoria") !== filters.category)
+    if (filters.category !== "all" && !financeCategoryMatchesFilter(item.category || "Sem categoria", filters.category))
       return false;
     if (filters.payment !== "all" && (item.paymentMethod || "nao_informado") !== filters.payment)
       return false;
@@ -102,7 +104,7 @@ export function TransactionsView({
   const [openId, setOpenId] = useState<string | null>(null);
   const today = toIsoDate(new Date());
   const categories = useMemo(
-    () => Array.from(new Set(items.map((i) => i.category || "Sem categoria"))).sort(),
+    () => Array.from(new Set(items.flatMap((i) => { const name = i.category || "Sem categoria"; const parts = splitFinanceCategoryName(name); return parts.child ? [parts.parent, name] : [name]; }))).sort((a, b) => a.localeCompare(b, "pt-BR")),
     [items],
   );
   const payments = useMemo(

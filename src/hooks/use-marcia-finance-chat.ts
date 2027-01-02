@@ -174,10 +174,10 @@ export function useMarciaFinanceChat(
 
   /** Cria a categoria pelo fluxo validado no servidor e a devolve para uso imediato. */
   const createCategory = useCallback(
-    async (input: { name: string; color: string }): Promise<FinanceChatCategoryOption> => {
+    async (input: { name: string; color: string; parentId?: string }): Promise<FinanceChatCategoryOption> => {
       if (!companyId) throw new Error("Empresa não informada.");
       const created = await createCategoryFn({
-        data: { companyId, name: input.name, type: categoryType, color: input.color },
+        data: { companyId, name: input.name, type: categoryType, color: input.color, parentId: input.parentId },
       });
       const option: FinanceChatCategoryOption = {
         id: created.id,

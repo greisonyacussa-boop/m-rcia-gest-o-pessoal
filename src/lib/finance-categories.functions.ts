@@ -4,6 +4,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { loadFinanceRows } from "./finance-balance";
 import {
   financeCategoryDuplicateMessage,
+  makeFinanceSubcategoryName,
+  splitFinanceCategoryName,
   isFinanceCategoryDuplicate,
   validateFinanceCategoryInput,
   type FinanceCategoryCandidate,
@@ -23,6 +25,7 @@ function validateCreateInput(input: {
   name?: unknown;
   type?: unknown;
   color?: unknown;
+  parentId?: unknown;
 }): FinanceCategoryInput {
   return validateFinanceCategoryInput(input);
 }
@@ -37,6 +40,21 @@ export async function insertFinanceCategoryRow(
   db: any,
   data: FinanceCategoryInput,
 ): Promise<FinanceCategory> {
+  let name = data.name;
+  if (data.parentId) {
+    const { data: parent, error } = await db
+      .from("fin_categoria")
+      .select("id,nome,tipo,ativo")
+      .eq("company_id", data.companyId)
+      .eq("id", data.parentId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!parent || !parent.ativo || parent.tipo !== data.type || splitFinanceCategoryName(parent.nome).child)
+      throw new Error("Escolha uma categoria principal ativa do mesmo tipo.");
+    name = makeFinanceSubcategoryName(parent.nome, data.name);
+  } else if (name.includes("›")) {
+    throw new Error("Escolha uma categoria principal para criar uma subcategoria.");
+  }
   const existing = await loadFinanceRows<FinanceCategoryCandidate>(({ from, to }) =>
     db
       .from("fin_categoria")
@@ -46,7 +64,7 @@ export async function insertFinanceCategoryRow(
       .order("id")
       .range(from, to),
   );
-  if (isFinanceCategoryDuplicate(existing, data)) {
+  if (isFinanceCategoryDuplicate(existing, { ...data, name })) {
     throw new Error(financeCategoryDuplicateMessage(data.type));
   }
 
@@ -54,7 +72,7 @@ export async function insertFinanceCategoryRow(
     .from("fin_categoria")
     .insert({
       company_id: data.companyId,
-      nome: data.name,
+      nome: name,
       tipo: data.type,
       cor: data.color,
       ativo: true,

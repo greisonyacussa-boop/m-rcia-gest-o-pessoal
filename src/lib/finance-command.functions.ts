@@ -230,9 +230,11 @@ function resolveEntities(draft: FinanceCommandDraft, context: FinanceContext) {
         row.type === categoryType &&
         (fold(row.name) === wantedCategory || fold(row.name).includes(wantedCategory)),
     );
-    if (matches.length === 1) {
-      next.categoryId = matches[0].id;
-      next.categoryName = matches[0].name;
+    const exact = matches.filter(row => fold(row.name) === wantedCategory);
+    const chosen = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : null;
+    if (chosen) {
+      next.categoryId = chosen.id;
+      next.categoryName = chosen.name;
     }
   }
   const wantedAccount = fold(next.accountName);

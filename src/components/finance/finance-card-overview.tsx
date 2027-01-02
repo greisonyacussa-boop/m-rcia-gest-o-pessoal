@@ -19,7 +19,7 @@ import type {
 import { formatMoney as financeMoney } from "@/components/finance/finance-states";
 import { FinanceCardPaymentPanel } from "./finance-card-payment-panel";
 import { buildCategoryTotalsForMonth } from "@/lib/finance-category-spending";
-import { foldCategoryName, unifiedCategoryName } from "@/lib/finance-category-aliases";
+import { financeCategoryGroupId, financeCategoryGroupName, financeCategoryHierarchyRoots } from "@/lib/finance-category-aliases";
 import { CategoryAssignSelect } from "./category-assign-select";
 
 const monthLabel = (key: string) =>
@@ -70,14 +70,12 @@ type PaymentGroup = {
 };
 
 function categoryTotals(items: FinanceCardLedgerItem[]): CategoryTotal[] {
+  const roots = financeCategoryHierarchyRoots(items.map(item => item.categoryName));
   const totals = new Map<string, CategoryTotal>();
   for (const item of items) {
     // Mesma categoria conta+cartão, parecidas juntas; iFood separado.
-    const name = item.categoryId ? unifiedCategoryName(item.categoryName) : item.categoryName;
-    const id =
-      item.categoryId && (name === "Transporte" || name === "Mercado")
-        ? `unified:${foldCategoryName(name)}`
-        : item.categoryId || "uncategorized";
+    const name = item.categoryId ? financeCategoryGroupName(item.categoryName) : item.categoryName;
+    const id = item.categoryId ? financeCategoryGroupId(item.categoryName, item.categoryId, roots) : "uncategorized";
     const current = totals.get(id) || {
       id,
       name,
@@ -605,7 +603,7 @@ function CategoryDonut({
     ? (detailItems || []).filter(
         (item) =>
           (item.categoryId
-            ? unifiedCategoryName(item.categoryName)
+            ? financeCategoryGroupName(item.categoryName)
             : "Sem categoria") === selected.name,
       )
     : [];
