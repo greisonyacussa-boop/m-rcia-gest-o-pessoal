@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { CategoryMergePreview } from "./finance-category-merge";
 import { loadFinanceRows } from "./finance-balance";
 import {
   financeCategoryDuplicateMessage,
@@ -162,4 +163,47 @@ export const editFinanceCategory = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.code === "23505" ? financeCategoryDuplicateMessage(data.type) : error.message);
     return { success: true };
+  });
+
+
+function validateMerge(input: { companyId: string; sourceId: string; targetId: string }) {
+  const values = { companyId: String(input?.companyId || "").trim(), sourceId: String(input?.sourceId || "").trim(), targetId: String(input?.targetId || "").trim() };
+  if (Object.values(values).some(value => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))) throw new Error("Categorias ou empresa inválidas.");
+  if (values.sourceId === values.targetId) throw new Error("Escolha categorias diferentes.");
+  return values;
+}
+
+export const previewFinanceCategoryMerge = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(validateMerge)
+  .handler(async ({ context, data }): Promise<CategoryMergePreview> => {
+    const { requireCompanyAdminAccess } = await import("./company-admin-access.server");
+    await requireCompanyAdminAccess(context.supabase, context.userId, data.companyId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: preview, error } = await (supabaseAdmin as any).rpc("preview_finance_category_merge", {
+      _company_id: data.companyId, _source_id: data.sourceId, _target_id: data.targetId,
+    });
+    if (error) throw new Error(error.message);
+    return preview as CategoryMergePreview;
+  });
+
+export const mergeFinanceCategories = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { companyId: string; sourceId: string; targetId: string; preview: CategoryMergePreview }) => {
+    const values = validateMerge(input);
+    if (!input.preview || input.preview.sourceId !== values.sourceId || input.preview.targetId !== values.targetId) throw new Error("Confira a prévia antes de confirmar.");
+    return { ...values, preview: input.preview };
+  })
+  .handler(async ({ context, data }) => {
+    const { requireCompanyAdminAccess } = await import("./company-admin-access.server");
+    const access = await requireCompanyAdminAccess(context.supabase, context.userId, data.companyId);
+    const { assertCompanyOperational } = await import("./plan-limits.server");
+    await assertCompanyOperational(data.companyId, { superAdminBypass: access.isSuperAdmin });
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: result, error } = await (supabaseAdmin as any).rpc("merge_finance_categories", {
+      _company_id: data.companyId, _source_id: data.sourceId, _target_id: data.targetId,
+      _actor_id: context.userId, _expected: data.preview,
+    });
+    if (error) throw new Error(error.message);
+    return result as CategoryMergePreview & { historyId: string };
   });

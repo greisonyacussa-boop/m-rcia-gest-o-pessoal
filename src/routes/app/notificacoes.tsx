@@ -1,3 +1,5 @@
+import { useServerFn } from "@tanstack/react-start";
+import { testFinancePush } from "@/lib/finance-push.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -48,6 +50,21 @@ function NotificationsPage() {
   const [loadError, setLoadError] = useState("");
   const [markingAll, setMarkingAll] = useState(false);
   const push = useMarciaNotifications({ companyId, userId });
+  const sendTest = useServerFn(testFinancePush);
+  const [testing, setTesting] = useState(false);
+  async function testPush() {
+    if (!companyId || testing) return;
+    setTesting(true);
+    try {
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      const subscription = await registration?.pushManager.getSubscription();
+      if (!subscription) throw new Error("Cadastre este aparelho antes de testar.");
+      await sendTest({ data: { companyId, endpoint: subscription.endpoint } });
+      toast.success("Envio aceito pelo provedor. Confira se o aviso apareceu neste aparelho.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível testar as notificações.");
+    } finally { setTesting(false); }
+  }
 
   const loadNotifications = useCallback(async () => {
     if (!companyId || !userId) {
@@ -205,7 +222,7 @@ function NotificationsPage() {
         }
       />
 
-      <PushActivationCard push={push} onActivate={activatePush} />
+      <PushActivationCard push={push} onActivate={activatePush} onTest={testPush} testing={testing} />
 
       <section className="overflow-hidden rounded-[24px] border border-border bg-card shadow-[var(--shadow-card)]">
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-6">
@@ -282,9 +299,13 @@ function NotificationsPage() {
 function PushActivationCard({
   push,
   onActivate,
+  onTest,
+  testing,
 }: {
   push: ReturnType<typeof useMarciaNotifications>;
   onActivate: () => void;
+  onTest: () => void;
+  testing: boolean;
 }) {
   const active = push.isSubscribed && push.permission === "granted";
 
@@ -325,14 +346,17 @@ function PushActivationCard({
             )}
           </div>
         </div>
+        <div className="flex flex-col gap-2">
         <Button
           onClick={onActivate}
-          disabled={!push.supported || push.isActivating}
+          disabled={!push.supported || push.isActivating || testing}
           className="h-11 shrink-0 rounded-xl bg-white px-5 font-extrabold text-violet-800 shadow-lg hover:bg-violet-50"
         >
           {push.isActivating ? <Loader2 className="animate-spin" /> : <BellRing />}
           {push.isActivating ? "Ativando..." : active ? "Atualizar cadastro" : "Cadastrar aparelho"}
         </Button>
+        {active && <Button variant="outline" className="bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={onTest} disabled={testing || push.isActivating}>{testing ? <Loader2 className="animate-spin" /> : <BellRing />} {testing ? "Enviando..." : "Enviar teste"}</Button>}
+        </div>
       </div>
     </section>
   );

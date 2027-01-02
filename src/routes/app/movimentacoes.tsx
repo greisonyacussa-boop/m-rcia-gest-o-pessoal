@@ -51,6 +51,7 @@ import {
   FinanceCategoryDialog,
   type FinanceCategoryItem,
 } from "@/components/finance/finance-category-dialog";
+import { FinanceCategoryMergeDialog } from "@/components/finance/finance-category-merge-dialog";
 import { TransactionsView } from "@/components/finance/transactions-view";
 import {
   addFinanceTransaction,
@@ -59,7 +60,7 @@ import {
   type FinanceTransactionDetail,
 } from "@/lib/finance-dashboard.functions";
 import { markFinanceCardPaid } from "@/lib/finance-card-payment.functions";
-import { createFinanceCategory, editFinanceCategory } from "@/lib/finance-categories.functions";
+import { createFinanceCategory, editFinanceCategory, previewFinanceCategoryMerge, mergeFinanceCategories } from "@/lib/finance-categories.functions";
 import {
   canManageFinanceCategories,
   type FinanceCategoryDraft,
@@ -92,6 +93,8 @@ function TransactionsPage() {
   const cancel = useServerFn(cancelFinanceTransaction);
   const createCategory = useServerFn(createFinanceCategory);
   const editCategory = useServerFn(editFinanceCategory);
+  const previewMerge = useServerFn(previewFinanceCategoryMerge);
+  const mergeCategories = useServerFn(mergeFinanceCategories);
   const canManageCategories = canManageFinanceCategories(ctx.membership?.role);
   const [period, setPeriod] = useState<FinancePeriod>(() => resolveFinancePeriod("this_month"));
   const [data, setData] = useState<Payload | null>(null);
@@ -196,6 +199,13 @@ function TransactionsPage() {
                 }
               />
             ) : null}
+            {canManageCategories && companyId && data && <FinanceCategoryMergeDialog categories={data.categories}
+              onPreview={(sourceId, targetId) => previewMerge({ data: { companyId, sourceId, targetId } })}
+              onMerge={async preview => {
+                await mergeCategories({ data: { companyId, sourceId: preview.sourceId, targetId: preview.targetId, preview } });
+                toast.success("Categorias unidas. Os valores dos registros foram preservados.");
+                window.dispatchEvent(new CustomEvent("marcia:finance-updated"));
+              }} />}
             <Button asChild size="sm" variant="outline" className="rounded-xl">
               <Link to="/app/marcia">
                 <Mic /> Registrar falando

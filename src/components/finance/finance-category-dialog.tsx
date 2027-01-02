@@ -84,6 +84,7 @@ export function FinanceCategoryDialog({
   const [editing, setEditing] = useState<FinanceCategoryItem | null>(null);
   const [search, setSearch] = useState("");
   const [catalogType, setCatalogType] = useState("all");
+  const [showArchived, setShowArchived] = useState(false);
   const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
   const sortedCategories = useMemo(
@@ -99,16 +100,17 @@ export function FinanceCategoryDialog({
   const roots = sortedCategories.filter(category => category.active !== false && !splitFinanceCategoryName(category.name).child);
   const eligibleParents = roots.filter(category => category.type === (fixedType ?? type) && category.id !== editing?.id);
   const selectedParent = eligibleParents.find(category => category.id === parentId);
-  const childrenOf = (category: FinanceCategoryItem) => sortedCategories.filter(child =>
+  const visibleCategories = sortedCategories.filter(category => showArchived || category.active !== false);
+  const childrenOf = (category: FinanceCategoryItem) => visibleCategories.filter(child =>
     child.type === category.type && splitFinanceCategoryName(child.name).child &&
     splitFinanceCategoryName(child.name).parent === category.name.trim().replace(/\s+/g, " ")
   );
 
   const matchesSearch = (category: FinanceCategoryItem) => normalizeSearch(category.name).includes(normalizeSearch(search));
-  const listedRoots = sortedCategories.filter(category =>
+  const listedRoots = visibleCategories.filter(category =>
     (catalogType === "all" || category.type === catalogType) &&
     (!splitFinanceCategoryName(category.name).child ||
-      !sortedCategories.some(root => root.type === category.type && root.name.trim().replace(/\s+/g, " ") === splitFinanceCategoryName(category.name).parent)) &&
+      !visibleCategories.some(root => root.type === category.type && root.name.trim().replace(/\s+/g, " ") === splitFinanceCategoryName(category.name).parent)) &&
     (matchesSearch(category) || childrenOf(category).some(matchesSearch))
   );
 
@@ -138,6 +140,7 @@ export function FinanceCategoryDialog({
     setEditing(null);
     setSearch("");
     setCatalogType("all");
+    setShowArchived(false);
     setName("");
     setParentId("");
     setType(fixedType ?? initialType);
@@ -199,6 +202,7 @@ export function FinanceCategoryDialog({
                 <SelectContent><SelectItem value="all">Todas</SelectItem><SelectItem value="receita">Entradas</SelectItem><SelectItem value="despesa">Saídas</SelectItem></SelectContent>
               </Select>
             </div>
+            <label className="mb-2 flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} /> Mostrar arquivadas</label>
             {listedRoots.length ? (
               <div className="grid gap-2">
                 {listedRoots.map((category) => (
@@ -206,7 +210,7 @@ export function FinanceCategoryDialog({
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: category.color }} aria-hidden="true" />
                       <span className="min-w-0 flex-1 text-sm font-semibold break-words">{category.name}</span>
-                      <span className="shrink-0 text-[10px] font-bold uppercase text-muted-foreground">{typeLabel(category.type)}</span>
+                      <span className="shrink-0 text-[10px] font-bold uppercase text-muted-foreground">{category.active === false ? "Arquivada" : typeLabel(category.type)}</span>
                       {editButton(category)}
                       {category.active !== false && !splitFinanceCategoryName(category.name).child &&
                         (category.type === "receita" || category.type === "despesa") && (!fixedType || category.type === fixedType) && (
@@ -233,6 +237,7 @@ export function FinanceCategoryDialog({
                           <div key={child.id} className="flex items-center gap-2 text-xs">
                             <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: child.color }} />
                             <span className="min-w-0 flex-1 break-words">{splitFinanceCategoryName(child.name).child}</span>
+                            {child.active === false && <span className="text-muted-foreground">Arquivada</span>}
                             {editButton(child)}
                           </div>
                         ))}

@@ -8,6 +8,8 @@ import {
   FinanceCategoryDialog,
   type FinanceCategoryItem,
 } from "@/components/finance/finance-category-dialog";
+import { FinanceCategoryMergeDialog } from "@/components/finance/finance-category-merge-dialog";
+import { categoryMergeBlocker } from "@/lib/finance-category-merge";
 import { FinanceOverview, money } from "@/components/finance/finance-overview";
 import { TransactionsView } from "@/components/finance/transactions-view";
 import { PlannerView } from "@/components/finance/planner-view";
@@ -154,6 +156,7 @@ function DemoMovements() {
   const [period, setPeriod] = useState<FinancePeriod>(() => resolveFinancePeriod("this_month"));
   const [customCategories, setCustomCategories] = useState<FinanceCategoryItem[]>([]);
   const [editedCategories, setEditedCategories] = useState<Record<string, FinanceCategoryItem>>({});
+  const [mergedCategories, setMergedCategories] = useState<Record<string, string>>({});
   const categories = useMemo(() => {
     const byName = new Map<string, FinanceCategoryItem>();
     for (const transaction of transactions) {
@@ -167,10 +170,25 @@ function DemoMovements() {
     }
     return [...byName.values(), ...customCategories].map(category => editedCategories[category.id] || category);
   }, [transactions, customCategories, editedCategories]);
-  const items = useMemo(
-    () => transactions.filter((t) => t.date >= period.from && t.date <= period.to),
-    [transactions, period],
-  );
+  function resolvedCategory(t: (typeof transactions)[number]) {
+    let id = `demo-seed-${t.type}-${t.category}`;
+    let remaining = categories.length;
+    while (mergedCategories[id] && remaining-- > 0) id = mergedCategories[id];
+    return categories.find(c => c.id === id);
+  }
+  const simulatedTransactions = transactions.map(t => {
+    const category = resolvedCategory(t);
+    return category ? { ...t, category: category.name, categoryId: category.id, categoryColor: category.color } : t;
+  });
+  const items = simulatedTransactions.filter(t => t.date >= period.from && t.date <= period.to);
+  function previewDemoMerge(sourceId: string, targetId: string) {
+    const source = categories.find(c => c.id === sourceId && c.active !== false);
+    const target = categories.find(c => c.id === targetId && c.active !== false);
+    if (!source || !target || source.type !== target.type || sourceId === targetId) throw new Error("Escolha categorias ativas do mesmo tipo.");
+    return {sourceId,targetId,sourceName:source.name,targetName:target.name,
+      transactions:simulatedTransactions.filter(t => t.categoryId === sourceId).length,
+      recurrences:0,budgets:0,budgetConflicts:0,activeChildren:categories.filter(c => c.active !== false && c.type === source.type && splitFinanceCategoryName(c.name).child && splitFinanceCategoryName(c.name).parent === source.name).length};
+  }
   async function saveDemoCategory(draft: FinanceCategoryDraft): Promise<FinanceCategoryItem> {
     const parent = categories.find(category => category.id === draft.parentId);
     const name = parent ? makeFinanceSubcategoryName(parent.name, draft.name) : draft.name;
@@ -213,6 +231,14 @@ function DemoMovements() {
         action={
           <div className="flex flex-wrap gap-2">
             <FinanceCategoryDialog categories={categories} onSave={saveDemoCategory} onEdit={editDemoCategory} />
+            <FinanceCategoryMergeDialog categories={categories} onPreview={async (sourceId,targetId) => previewDemoMerge(sourceId,targetId)}
+              onMerge={async preview => {
+                const current = previewDemoMerge(preview.sourceId,preview.targetId);
+                if (categoryMergeBlocker(current) || JSON.stringify(current) !== JSON.stringify(preview)) throw new Error("Confira a prévia novamente.");
+                const source = categories.find(c => c.id === preview.sourceId)!;
+                setEditedCategories(prev => ({...prev,[source.id]:{...source,active:false}}));
+                setMergedCategories(prev => ({...prev,[source.id]:preview.targetId}));
+              }} />
             {cardPendingCents > 0 && !cardPaid && (
               <Button
                 type="button"

@@ -14,6 +14,7 @@
 // e cole cada chave na variável correspondente. Trocar o par invalida as
 // assinaturas já cadastradas nos aparelhos (eles precisam recadastrar).
 
+import { isTrustedPushEndpoint } from "./push-endpoint";
 import {
   createCipheriv,
   createECDH,
@@ -153,6 +154,7 @@ export async function sendWebPush(
   subscription: PushSubscriptionKeys,
   payload: PushPayload,
 ): Promise<PushSendResult> {
+  if (!isTrustedPushEndpoint(subscription.endpoint)) return { ok: false, status: 0, gone: false, error: "Provedor de push não permitido." };
   const config = getVapidConfig();
   if (!config.configured) {
     return { ok: false, status: 0, gone: false, error: "VAPID não configurado no servidor." };
@@ -160,6 +162,8 @@ export async function sendWebPush(
   try {
     const response = await fetch(subscription.endpoint, {
       method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
       headers: {
         Authorization: vapidAuthorization(subscription.endpoint),
         "Content-Encoding": "aes128gcm",

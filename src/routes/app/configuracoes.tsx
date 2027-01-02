@@ -30,6 +30,7 @@ import {
 import { brandedRouteHead } from "@/config/brand";
 import { trialDaysLeft } from "@/lib/tenant";
 import { listAuditLog, exportLgpd } from "@/lib/security.functions";
+import { FinanceBackupInspectionCard } from "@/components/finance/finance-backup-inspection";
 import { exportFinanceData } from "@/lib/finance-export.functions";
 import { patchCachedAppCompany } from "@/lib/app-access-cache";
 import { PageHeader } from "@/components/marcia/page-kit";
@@ -629,6 +630,7 @@ function SegurancaTab() {
             Baixar dados financeiros
           </Button>
         </div>
+        <FinanceBackupInspectionCard companyId={companyId} />
       </Card>
 
       <Card className="p-5 space-y-3">
