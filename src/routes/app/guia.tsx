@@ -62,10 +62,10 @@ function FinanceGuide() {
       icon: Mic,
     },
     {
-      title: "WhatsApp no seu ritmo",
-      text: "Ative seu celular e mande mensagens para o número oficial da MárcIA. Sem QR Code ou configuração técnica.",
+      title: "Telegram no seu ritmo",
+      text: "Vincule seu Telegram e envie mensagens para a assistente.",
       done: false,
-      action: "Ativar WhatsApp",
+      action: "Conectar Telegram",
       to: "/app/conexao" as const,
       icon: MessageCircle,
       optional: true,
@@ -92,7 +92,7 @@ function FinanceGuide() {
             Do zero ao primeiro dinheiro organizado.
           </h1>
           <p className="mt-4 max-w-xl text-sm leading-relaxed text-violet-100/75 sm:text-base">
-            Sem planilha e sem configuração técnica. Comece pelo app; WhatsApp e lembretes entram no
+            Sem planilha e sem configuração técnica. Comece pelo app; Telegram e lembretes entram no
             seu ritmo.
           </p>
           <div className="mt-7 flex max-w-md items-center gap-4 rounded-2xl border border-white/10 bg-black/20 p-4">

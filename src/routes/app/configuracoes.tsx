@@ -20,7 +20,6 @@ import {
   Sparkles,
   AlertTriangle,
   Download,
-  MessageCircle,
   Shield,
   SlidersHorizontal,
   Send,
@@ -368,7 +367,7 @@ function ConfigPage() {
         </TabsContent>
 
         <TabsContent value="canais" className="mt-5">
-          <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
             <ChannelCard
               icon={Smartphone}
               title="Neste aplicativo"
@@ -377,14 +376,6 @@ function ConfigPage() {
               to="/app/marcia"
               action="Abrir conversa"
               ready
-            />
-            <ChannelCard
-              icon={MessageCircle}
-              title="WhatsApp"
-              status="Opcional"
-              description="Vincule seu celular e registre despesas ou faça perguntas sem abrir o painel."
-              to="/app/conexao"
-              action="Ativar meu celular"
             />
             <ChannelCard
               icon={Send}
@@ -409,7 +400,7 @@ function ConfigPage() {
               Um financeiro, vários caminhos de entrada
             </h2>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-              Tudo que você registra no app, pelo Telegram ou pelo WhatsApp atualiza a mesma visão do mês.
+              Tudo que você registra no app ou pelo Telegram atualiza a mesma visão do mês.
               Você não precisa escolher um canal definitivo.
             </p>
           </Card>

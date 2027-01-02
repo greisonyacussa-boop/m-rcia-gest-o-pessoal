@@ -45,12 +45,12 @@ assert.match(
 );
 assert.match(
   connectionPage,
-  /getFinanceWhatsappChannel/,
-  "subscriber must read the central channel",
+  /TelegramConnectionCard/,
+  "subscriber must expose the Telegram connection",
 );
 assert.doesNotMatch(
   connectionPage,
-  /connectWhatsapp|disconnectWhatsapp/,
+  /connectWhatsapp|disconnectWhatsapp|createFinanceWhatsappPairing|marcia-whatsapp-worker/,
   "subscriber must never create or disconnect the platform WhatsApp instance",
 );
 assert.match(

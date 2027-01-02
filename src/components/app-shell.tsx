@@ -36,7 +36,6 @@ import {
 } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import type { CompanyRow, Membership } from "@/lib/tenant";
-import { useWhatsappStatus } from "@/hooks/use-whatsapp-status";
 import { clearAppAccessCache } from "@/lib/app-access-cache";
 import { clearImpersonation, currentAuthRealm, signOutRealm } from "@/lib/auth/realm-supabase";
 import { syncFinanceReminders } from "@/lib/finance-reminders.functions";
@@ -200,7 +199,14 @@ export function AppShell({
         />
         <main className="min-w-0 flex-1">
           <div className="hidden h-[68px] items-center border-b border-[color:var(--hairline)] bg-white/65 px-6 backdrop-blur-xl dark:bg-[color:var(--panel)]/70 md:flex">
-            {isAdmin && <WhatsappStatusPill companyId={company?.id} />}
+            {isAdmin && (
+              <Link
+                to="/app/conexao"
+                className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-bold"
+              >
+                Telegram
+              </Link>
+            )}
             <div className="ml-auto flex items-center gap-2">
               {company && <CreditsBadge companyId={company.id} />}
               <Link
@@ -471,28 +477,3 @@ function NavLink({ item, active, primary }: { item: NavItem; active: boolean; pr
   );
 }
 
-function WhatsappStatusPill({ companyId }: { companyId?: string }) {
-  const status = useWhatsappStatus(companyId);
-  const connected = status === "connected";
-  const connecting = status === "connecting";
-  const unknown = status === "unknown";
-  const label = connected
-    ? "WhatsApp ativado"
-    : connecting
-      ? "Ativando WhatsApp"
-      : unknown
-        ? "Verificando WhatsApp"
-        : "Ativar WhatsApp";
-  const color = connected ? "#16a34a" : connecting ? "#f59e0b" : unknown ? "#64748b" : "#7c3aed";
-  return (
-    <Link
-      to="/app/conexao"
-      className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-bold"
-      style={{ color }}
-      title="Ativar o WhatsApp financeiro"
-    >
-      <span className="relative size-2 rounded-full" style={{ background: color }} />
-      {label}
-    </Link>
-  );
-}

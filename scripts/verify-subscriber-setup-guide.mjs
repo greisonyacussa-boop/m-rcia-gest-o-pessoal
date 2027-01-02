@@ -5,11 +5,11 @@ const guide = read("src/routes/app/guia.tsx");
 const shell = read("src/components/app-shell.tsx");
 const onboarding = read("src/routes/app/onboarding.tsx");
 const connections = read("src/components/finance/finance-connections.tsx");
-const whatsappConnection = read("src/routes/app/conexao.tsx");
+const telegramConnection = read("src/routes/app/conexao.tsx");
 
 for (const required of [
   "Conte para",
-  "WhatsApp no seu ritmo",
+  "Telegram no seu ritmo",
   "Agende as próximas contas",
   "getFinanceDashboard",
 ]) {
@@ -33,19 +33,14 @@ if (!shell.includes('matches: ["/app/calendario", "/app/orcamentos", "/app/recor
 if (!onboarding.includes('window.location.href = "/app/marcia"')) {
   throw new Error("onboarding does not continue into the financial assistant");
 }
-if (!connections.includes("WhatsApp financeiro") || connections.includes("API Key")) {
-  throw new Error("subscriber connections are not simple or expose technical setup");
+if (!connections.includes("TelegramConnectionCard") || connections.includes("API Key")) {
+  throw new Error("subscriber connections must use Telegram without technical setup");
 }
 if (
-  !whatsappConnection.includes("Ative seu celular. Sem QR Code.") ||
-  !whatsappConnection.includes("getFinanceWhatsappChannel") ||
-  !whatsappConnection.includes("código temporário") ||
-  whatsappConnection.includes("connectWhatsapp") ||
-  whatsappConnection.includes("startSupportQr")
+  !telegramConnection.includes("TelegramConnectionCard") ||
+  /getFinanceWhatsappChannel|createFinanceWhatsappPairing|marcia-whatsapp-worker/.test(telegramConnection)
 ) {
-  throw new Error(
-    "subscriber WhatsApp must pair with the single central channel, without QR setup",
-  );
+  throw new Error("subscriber connection must only offer Telegram");
 }
 
 console.log("subscriber financial setup verified");
